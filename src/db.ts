@@ -986,6 +986,19 @@ export function createProgressAttempt(
     .get(input.userId, input.blockId) as Progress | undefined;
 
   const timestamp = now();
+  const blockCourse = db
+    .prepare(
+      `SELECT chapters.course_id AS course_id
+       FROM blocks
+       JOIN lessons ON lessons.id = blocks.lesson_id
+       JOIN chapters ON chapters.id = lessons.chapter_id
+       WHERE blocks.id = ?`
+    )
+    .get(input.blockId) as { course_id: number } | undefined;
+
+  if (!blockCourse) {
+    throw new Error('Block not found');
+  }
 
   if (!existing) {
     const result = db
@@ -1009,7 +1022,13 @@ export function createProgressAttempt(
       )
       .get(Number(result.lastInsertRowid));
 
-    return row ? mapProgress(row) : undefined;
+    const progress = row ? mapProgress(row) : undefined;
+
+    if (progress?.completed) {
+      recordProgressXpEvents(db, input.userId, input.blockId, blockCourse.course_id, timestamp);
+    }
+
+    return progress;
   }
 
   const nextAttempts = input.correct || existing.completed ? existing.attempts : existing.attempts + 1;
@@ -1027,7 +1046,13 @@ export function createProgressAttempt(
     )
     .get(existing.id);
 
-  return row ? mapProgress(row) : undefined;
+  const progress = row ? mapProgress(row) : undefined;
+
+  if (progress?.completed && !existing.completed) {
+    recordProgressXpEvents(db, input.userId, input.blockId, blockCourse.course_id, timestamp);
+  }
+
+  return progress;
 }
 
 export function getProgress(db: Database, userId: number, blockId: number) {
@@ -1058,6 +1083,36 @@ export function createXpEvent(
     .get(Number(result.lastInsertRowid));
 
   return row ? mapXpEvent(row) : undefined;
+}
+
+function recordProgressXpEvents(
+  db: Database,
+  userId: number,
+  blockId: number,
+  courseId: number,
+  timestamp: number
+) {
+  db.prepare('INSERT INTO xp_events (type, reference_id, amount, created_at) VALUES (?, ?, ?, ?)').run(
+    'block_solved',
+    blockId,
+    1,
+    timestamp
+  );
+
+  if (isCourseFullyCompleted(db, courseId, userId)) {
+    db.prepare('INSERT INTO xp_events (type, reference_id, amount, created_at) VALUES (?, ?, ?, ?)').run(
+      'course_completed',
+      courseId,
+      10,
+      timestamp
+    );
+  }
+}
+
+function isCourseFullyCompleted(db: Database, courseId: number, userId: number) {
+  const blocks = listBlocksByCourseId(db, courseId);
+
+  return blocks.length > 0 && blocks.every((block) => getProgress(db, userId, block.id)?.completed);
 }
 
 export function isCourseSlugAvailableForOrganizationSlug(
