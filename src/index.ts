@@ -1,8 +1,7 @@
-import { Elysia } from "elysia";
-import { openapi } from "@elysia/openapi";
+import { createApp } from './app';
 
-const app = new Elysia().use(openapi()).get("/", () => "Hello Elysia").listen(3000);
+if (import.meta.main) {
+  const server = createApp().listen(3000);
 
-console.log(
-  `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`
-);
+  console.log(`🦊 Elysia is running at ${server.server?.hostname}:${server.server?.port}`);
+}
