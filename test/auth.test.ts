@@ -36,11 +36,19 @@ describe('auth routes', () => {
     expect(response.status).toBe(200);
 
     const spec = (await response.json()) as {
-      paths?: Record<string, { post?: { responses?: Record<string, unknown> } }>;
+      paths?: Record<
+        string,
+        {
+          post?: { summary?: string; description?: string; responses?: Record<string, { description?: string }> };
+          get?: { summary?: string; description?: string; responses?: Record<string, { description?: string }> };
+        }
+      >;
     };
 
-    expect(spec.paths?.['/auth/login']?.post?.responses?.['200']).toBeTruthy();
-    expect(spec.paths?.['/users/me']?.get?.responses?.['200']).toBeTruthy();
+    expect(spec.paths?.['/auth/login']?.post?.summary).toBe('Sign in with Telegram');
+    expect(spec.paths?.['/auth/login']?.post?.responses?.['200']?.description).toContain('JWT token');
+    expect(spec.paths?.['/users/me']?.get?.summary).toBe('Get current user');
+    expect(spec.paths?.['/organizations/{organizationSlug}/courses/{courseSlug}']?.get?.summary).toBe('Get course details');
   });
 
   it('logs in and returns a token and user', async () => {

@@ -48,21 +48,29 @@ type CreateAppOptions = {
 const errorSchema = t.Object({
   status: t.Number(),
   error: t.String(),
+}, {
+  description: 'Error response returned when a request fails.',
 });
 
 const userSchema = t.Object({
   id: t.Number(),
   name: t.String(),
   picture: t.String(),
+}, {
+  description: 'Public user profile returned by auth and profile endpoints.',
 });
 
 const authLoginResponseSchema = t.Object({
   token: t.String(),
   user: userSchema,
+}, {
+  description: 'JWT token and user profile returned after successful Telegram login.',
 });
 
 const availabilitySchema = t.Object({
   available: t.Boolean(),
+}, {
+  description: 'Whether the requested slug is currently available.',
 });
 
 const organizationSchema = t.Object({
@@ -74,6 +82,8 @@ const organizationSchema = t.Object({
   visibility: t.Union([t.Literal('public'), t.Literal('private')]),
   createdAt: t.Number(),
   updatedAt: t.Number(),
+}, {
+  description: 'Organization record returned by organization endpoints.',
 });
 
 const courseSchema = t.Object({
@@ -86,6 +96,8 @@ const courseSchema = t.Object({
   status: t.Union([t.Literal('draft'), t.Literal('published')]),
   createdAt: t.Number(),
   updatedAt: t.Number(),
+}, {
+  description: 'Course record returned by course endpoints.',
 });
 
 const chapterSchema = t.Object({
@@ -97,6 +109,8 @@ const chapterSchema = t.Object({
       name: t.String(),
     })
   ),
+}, {
+  description: 'Chapter outline with lesson names for course details.',
 });
 
 const questionSchema = t.Object({
@@ -109,6 +123,8 @@ const questionSchema = t.Object({
   shuffleOptions: t.Boolean(),
   createdAt: t.Number(),
   updatedAt: t.Number(),
+}, {
+  description: 'Question attached to a learning block.',
 });
 
 const blockSchema = t.Object({
@@ -118,6 +134,8 @@ const blockSchema = t.Object({
   questionId: t.Number(),
   createdAt: t.Number(),
   updatedAt: t.Number(),
+}, {
+  description: 'Learning block content returned by block details.',
 });
 
 const progressSchema = t.Object({
@@ -130,6 +148,8 @@ const progressSchema = t.Object({
   completedAt: t.Union([t.Number(), t.Null()]),
   createdAt: t.Number(),
   updatedAt: t.Number(),
+}, {
+  description: 'User progress for a learning block.',
 });
 
 const enrollmentSchema = t.Object({
@@ -139,6 +159,8 @@ const enrollmentSchema = t.Object({
   enrolledAt: t.Number(),
   createdAt: t.Number(),
   updatedAt: t.Number(),
+}, {
+  description: 'Enrollment record created when a user joins a course.',
 });
 
 const courseDetailResponseSchema = t.Object({
@@ -146,12 +168,16 @@ const courseDetailResponseSchema = t.Object({
   chapters: t.Array(chapterSchema),
   nextBlockId: t.Union([t.Number(), t.Null()]),
   totalBlocks: t.Number(),
+}, {
+  description: 'Full course outline plus the next unlocked block for the current user.',
 });
 
 const blockDetailResponseSchema = t.Object({
   block: blockSchema,
   question: questionSchema,
   progress: t.Union([progressSchema, t.Null()]),
+}, {
+  description: 'Block payload, question, and the caller\'s progress if it exists.',
 });
 
 const sevenDays = 7 * 24 * 60 * 60;
@@ -178,7 +204,11 @@ async function getCurrentUserId(jwtSecret: string, authorization?: string) {
   }
 
   const payload = await verifyJwt(jwtSecret, authorization.slice(7));
-  const userId = typeof payload?.sub === 'string' ? Number(payload.sub) : Number.NaN;
+  if (!payload || typeof payload !== 'object') {
+    return null;
+  }
+
+  const userId = typeof payload.sub === 'string' ? Number(payload.sub) : Number.NaN;
 
   if (!payload || !Number.isInteger(userId)) {
     return null;
@@ -242,8 +272,14 @@ export function createApp(options: CreateAppOptions = {}) {
         };
       },
       {
+        detail: {
+          summary: 'Sign in with Telegram',
+          description: 'Validates a Telegram ID token, creates the user if needed, and returns a JWT plus the public user profile. Returns 401 when the token is invalid.',
+        },
         body: t.Object({
           idToken: t.String(),
+        }, {
+          description: 'Telegram ID token obtained from the client sign-in flow.',
         }),
         response: {
           200: authLoginResponseSchema,
@@ -269,6 +305,10 @@ export function createApp(options: CreateAppOptions = {}) {
         picture: user.picture,
       };
     }, {
+      detail: {
+        summary: 'Get current user',
+        description: 'Returns the authenticated user profile from the bearer token. Returns 401 when the token is missing or invalid.',
+      },
       response: {
         200: userSchema,
         401: errorSchema,
@@ -277,6 +317,10 @@ export function createApp(options: CreateAppOptions = {}) {
     .get('/organizations/slug-availability/:slug', ({ params }) => ({
       available: getOrganizationSlugAvailability(db, params.slug),
     }), {
+      detail: {
+        summary: 'Check organization slug availability',
+        description: 'Returns whether an organization slug can be used for a new organization.',
+      },
       response: {
         200: availabilitySchema,
       },
@@ -292,6 +336,10 @@ export function createApp(options: CreateAppOptions = {}) {
         available: getCourseSlugAvailability(db, organization.slug, params.slug),
       };
     }, {
+      detail: {
+        summary: 'Check course slug availability',
+        description: 'Returns whether a course slug can be used inside the selected organization. Returns 404 when the organization does not exist.',
+      },
       response: {
         200: availabilitySchema,
         404: errorSchema,
@@ -332,6 +380,10 @@ export function createApp(options: CreateAppOptions = {}) {
         totalBlocks,
       };
     }, {
+      detail: {
+        summary: 'Get course details',
+        description: 'Returns the course, chapter outline, total block count, and the next unlocked block for the caller when access is allowed. Returns 401, 403, or 404 when access fails.',
+      },
       response: {
         200: courseDetailResponseSchema,
         401: errorSchema,
@@ -395,6 +447,10 @@ export function createApp(options: CreateAppOptions = {}) {
         progress: progress ?? null,
       };
     }, {
+      detail: {
+        summary: 'Get block details',
+        description: 'Returns the block content, its question, and the caller\'s progress for an unlocked block. Requires enrollment or admin access and returns 400, 401, 403, or 404 for invalid or forbidden access.',
+      },
       response: {
         200: blockDetailResponseSchema,
         400: errorSchema,
@@ -426,12 +482,18 @@ export function createApp(options: CreateAppOptions = {}) {
         return status(409, { status: 409, error: (error as Error).message });
       }
     }, {
+      detail: {
+        summary: 'Create organization',
+        description: 'Creates a new organization owned by the authenticated user. Returns 401 when the user is not signed in and 409 when the slug already exists.',
+      },
       body: t.Object({
         slug: t.Optional(t.String()),
         name: t.String(),
         image: t.String(),
         description: t.String(),
         visibility: t.Optional(t.Union([t.Literal('public'), t.Literal('private')])),
+      }, {
+        description: 'Organization data for the new organization.',
       }),
       response: {
         200: organizationSchema,
@@ -473,12 +535,18 @@ export function createApp(options: CreateAppOptions = {}) {
         return status(409, { status: 409, error: (error as Error).message });
       }
     }, {
+      detail: {
+        summary: 'Create course',
+        description: 'Creates a draft course inside an organization for admins and owners. Returns 401, 403, 404, or 409 when the request cannot be completed.',
+      },
       body: t.Object({
         slug: t.Optional(t.String()),
         name: t.String(),
         cover: t.String(),
         description: t.String(),
         status: t.Optional(t.Literal('draft')),
+      }, {
+        description: 'Draft course data for the new course.',
       }),
       response: {
         200: courseSchema,
@@ -507,16 +575,28 @@ export function createApp(options: CreateAppOptions = {}) {
       }
 
       try {
-        return updateCourse(db, course.id, body);
+        const updatedCourse = updateCourse(db, course.id, body);
+
+        if (!updatedCourse) {
+          return status(500, { status: 500, error: 'Failed to update course' });
+        }
+
+        return updatedCourse;
       } catch (error) {
         return status(409, { status: 409, error: (error as Error).message });
       }
     }, {
+      detail: {
+        summary: 'Update course',
+        description: 'Updates a draft course for admins and owners. Returns 401, 403, 404, or 409 when the update is not allowed.',
+      },
       body: t.Object({
         slug: t.Optional(t.String()),
         name: t.Optional(t.String()),
         cover: t.Optional(t.String()),
         description: t.Optional(t.String()),
+      }, {
+        description: 'Partial course fields to update.',
       }),
       response: {
         200: courseSchema,
@@ -524,6 +604,7 @@ export function createApp(options: CreateAppOptions = {}) {
         403: errorSchema,
         404: errorSchema,
         409: errorSchema,
+        500: errorSchema,
       },
     })
     .post('/organizations/:organizationSlug/courses/:courseSlug/publish', async ({ params, headers, status }) => {
@@ -543,13 +624,24 @@ export function createApp(options: CreateAppOptions = {}) {
         return status(403, forbidden('Course can only be published by admins'));
       }
 
-      return publishCourse(db, course.id);
+      const publishedCourse = publishCourse(db, course.id);
+
+      if (!publishedCourse) {
+        return status(500, { status: 500, error: 'Failed to publish course' });
+      }
+
+      return publishedCourse;
     }, {
+      detail: {
+        summary: 'Publish course',
+        description: 'Marks a draft course as published. Returns 401, 403, or 404 when the caller cannot publish it.',
+      },
       response: {
         200: courseSchema,
         401: errorSchema,
         403: errorSchema,
         404: errorSchema,
+        500: errorSchema,
       },
     })
     .post('/organizations/:organizationSlug/courses/:courseSlug/enroll', async ({ params, headers, status }) => {
@@ -571,17 +663,27 @@ export function createApp(options: CreateAppOptions = {}) {
 
       try {
         const enrollment = enrollInCourse(db, course.id, userId);
+
+        if (!enrollment) {
+          return status(500, { status: 500, error: 'Failed to enroll in course' });
+        }
+
         return enrollment;
       } catch (error) {
         return status(409, { status: 409, error: (error as Error).message });
       }
     }, {
+      detail: {
+        summary: 'Enroll in course',
+        description: 'Creates an enrollment for the authenticated user when the course is visible to them. Returns 401, 403, 404, or 409 when enrollment is not possible.',
+      },
       response: {
         200: enrollmentSchema,
         401: errorSchema,
         403: errorSchema,
         404: errorSchema,
         409: errorSchema,
+        500: errorSchema,
       },
     })
     .post('/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId/attempts', async ({ params, body, headers, status }) => {
@@ -613,10 +715,20 @@ export function createApp(options: CreateAppOptions = {}) {
         correct: body.correct,
       });
 
+      if (!progress) {
+        return status(500, { status: 500, error: 'Failed to record progress' });
+      }
+
       return progress;
     }, {
+      detail: {
+        summary: 'Submit block attempt',
+        description: 'Records a learning attempt for a block and updates progress. Returns 400, 401, 403, or 404 for invalid or forbidden attempts.',
+      },
       body: t.Object({
         correct: t.Boolean(),
+      }, {
+        description: 'Whether the submitted answer was correct.',
       }),
       response: {
         200: progressSchema,
@@ -624,6 +736,7 @@ export function createApp(options: CreateAppOptions = {}) {
         401: errorSchema,
         403: errorSchema,
         404: errorSchema,
+        500: errorSchema,
       },
     });
 }
