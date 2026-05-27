@@ -26,8 +26,13 @@ Required .env variables
 
 Before running tests or server, run: bun install
 
-DB module layout (refactor)
-- The large monolithic src/db.ts has been split into smaller files under src/db/ to improve maintainability:
+Code organization updates
+- Routes: the single-file routes in src/app.ts have been split into route modules under src/routes/ for clarity and easier testing. Current modules:
+  - src/routes/auth.ts — authentication and profile endpoints (/auth/login, /users/me).
+  - src/routes/lms.ts — LMS-related endpoints (organizations, courses, blocks, enrollments, progress).
+  - src/routes/common.ts — small shared helpers used by route modules (error helpers, JWT helper).
+
+- DB module layout (refactor): the large monolithic src/db.ts has been split into smaller files under src/db/ to improve maintainability:
   - src/db/types.ts — All exported TypeScript types used across the application.
   - src/db/utils.ts — Small helpers: now(), normalizeSlug(), parse helpers.
   - src/db/mappers.ts — Functions mapping raw DB rows into typed objects.
@@ -36,3 +41,10 @@ DB module layout (refactor)
   - src/db.ts — Thin re-export wrapper to preserve the original import surface for the rest of the codebase.
 
 Rationale: preserves existing public API while making the internals easier to reason about, test, and modify. When adding new DB behavior prefer adding it to queries.ts and keep pure utilities in utils/mappers.
+
+Testing
+- Unit tests have been added for core helpers and mappers:
+  - test/utils.test.ts — tests for normalizeSlug, parseBoolean, parseOptions.
+  - test/mappers.test.ts — tests for all mappers in src/db/mappers.ts.
+
+Run the test suite with: bun test
