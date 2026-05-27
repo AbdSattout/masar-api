@@ -1,9 +1,38 @@
 import { Elysia, t } from 'elysia';
 import { openapi } from '@elysia/openapi';
-import { clearUsers, getOrCreateUser, getUserById, openDatabase, type User } from './db';
+import type { Database } from 'bun:sqlite';
 import { signJwt, verifyJwt } from './jwt';
 import { verifyTelegramIdToken } from './telegram';
-import type { Database } from 'bun:sqlite';
+import {
+  canUserEditCourse,
+  canUserViewCourse,
+  clearDatabase,
+  createCourse,
+  createOrganization,
+  createProgressAttempt,
+  enrollInCourse,
+  getCourseByOrganizationSlugAndSlug,
+  getCourseEnrollment,
+  getCourseSlugAvailability,
+  getNextIncompleteBlockForUser,
+  getOrCreateUser,
+  getOrganizationBySlug,
+  getOrganizationSlugAvailability,
+  getProgress,
+  getQuestionById,
+  getBlockById,
+  getUserById,
+  initializeSchema,
+  isBlockUnlockedForUser,
+  isOrganizationAdminOrOwner,
+  listBlocksByCourseId,
+  listChaptersByCourseId,
+  listLessonsByChapterId,
+  openDatabase,
+  publishCourse,
+  updateCourse,
+  type User,
+} from './db';
 
 type CreateAppOptions = {
   db?: Database;
@@ -22,8 +51,36 @@ function invalidJwt() {
   return { status: 401, error: 'Invalid JWT' };
 }
 
+function forbidden(message = 'Forbidden') {
+  return { status: 403, error: message };
+}
+
+function notFound(message = 'Not Found') {
+  return { status: 404, error: message };
+}
+
+function badRequest(message = 'Bad Request') {
+  return { status: 400, error: message };
+}
+
+async function getCurrentUserId(jwtSecret: string, authorization?: string) {
+  if (!authorization?.startsWith('Bearer ')) {
+    return null;
+  }
+
+  const payload = await verifyJwt(jwtSecret, authorization.slice(7));
+  const userId = typeof payload?.sub === 'string' ? Number(payload.sub) : Number.NaN;
+
+  if (!payload || !Number.isInteger(userId)) {
+    return null;
+  }
+
+  return userId;
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const db = options.db ?? openDatabase();
+  initializeSchema(db);
   const jwtSecret = options.jwtSecret ?? process.env.JWT_SECRET;
   const telegramClientId =
     options.telegramClientId ??
@@ -82,16 +139,9 @@ export function createApp(options: CreateAppOptions = {}) {
       }
     )
     .get('/users/me', async ({ headers, status }) => {
-      const authorization = headers.authorization;
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
 
-      if (!authorization?.startsWith('Bearer ')) {
-        return status(401, invalidJwt());
-      }
-
-      const payload = await verifyJwt(jwtSecret, authorization.slice(7));
-      const userId = typeof payload?.sub === 'string' ? Number(payload.sub) : Number.NaN;
-
-      if (!payload || !Number.isInteger(userId)) {
+      if (!userId) {
         return status(401, invalidJwt());
       }
 
@@ -105,11 +155,296 @@ export function createApp(options: CreateAppOptions = {}) {
         name: user.name,
         picture: user.picture,
       };
+    })
+    .get('/organizations/slug-availability/:slug', ({ params }) => ({
+      available: getOrganizationSlugAvailability(db, params.slug),
+    }))
+    .get('/organizations/:organizationSlug/courses/slug-availability/:slug', ({ params, status }) => {
+      const organization = getOrganizationBySlug(db, params.organizationSlug);
+
+      if (!organization) {
+        return status(404, notFound('Organization not found'));
+      }
+
+      return {
+        available: getCourseSlugAvailability(db, organization.slug, params.slug),
+      };
+    })
+    .get('/organizations/:organizationSlug/courses/:courseSlug', async ({ params, headers, status }) => {
+      const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+
+      if (!course) {
+        return status(404, notFound('Course not found'));
+      }
+
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!canUserViewCourse(db, course.id, userId)) {
+        return status(userId ? 403 : 401, userId ? forbidden('Course access denied') : invalidJwt());
+      }
+
+      const nextBlock = userId ? getNextIncompleteBlockForUser(db, course.id, userId) : null;
+
+      const chapters = listChaptersByCourseId(db, course.id).map((chapter) => ({
+        id: chapter.id,
+        name: chapter.name,
+        lessons: listLessonsByChapterId(db, chapter.id).map((lesson) => ({
+          id: lesson.id,
+          name: lesson.name,
+        })),
+      }));
+      const totalBlocks = chapters.reduce(
+        (count, chapter) => count + chapter.lessons.length,
+        0
+      );
+
+      return {
+        course,
+        chapters,
+        nextBlockId: nextBlock?.id ?? null,
+        totalBlocks,
+      };
+    })
+    .get('/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId', async ({ params, headers, status }) => {
+      const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+
+      if (!course) {
+        return status(404, notFound('Course not found'));
+      }
+
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      if (!canUserViewCourse(db, course.id, userId)) {
+        return status(403, forbidden('Course access denied'));
+      }
+
+      const enrollment = getCourseEnrollment(db, course.id, userId);
+
+      if (!enrollment && !isOrganizationAdminOrOwner(db, course.organizationId, userId)) {
+        return status(403, forbidden('Enroll in the course first'));
+      }
+
+      const blockId = Number(params.blockId);
+
+      if (!Number.isInteger(blockId)) {
+        return status(400, badRequest('Invalid block id'));
+      }
+
+      const block = getBlockById(db, blockId);
+
+      if (!block) {
+        return status(404, notFound('Block not found'));
+      }
+
+      if (!listBlocksByCourseId(db, course.id).some((entry) => entry.id === block.id)) {
+        return status(404, notFound('Block not found'));
+      }
+
+      if (!isBlockUnlockedForUser(db, course.id, block.id, userId)) {
+        return status(403, forbidden('Block is locked'));
+      }
+
+      const progress = getProgress(db, userId, block.id);
+      const question = getQuestionById(db, block.questionId);
+
+      if (!question) {
+        return status(500, { status: 500, error: 'Question not found' });
+      }
+
+      return {
+        block,
+        question,
+        progress,
+      };
+    })
+    .post('/organizations', async ({ body, headers, status }) => {
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      try {
+        const organization = createOrganization(db, {
+          ownerId: userId,
+          slug: body.slug,
+          name: body.name,
+          image: body.image,
+          description: body.description,
+          visibility: body.visibility,
+        });
+
+        return organization;
+      } catch (error) {
+        return status(409, { status: 409, error: (error as Error).message });
+      }
+    }, {
+      body: t.Object({
+        slug: t.Optional(t.String()),
+        name: t.String(),
+        image: t.String(),
+        description: t.String(),
+        visibility: t.Optional(t.Union([t.Literal('public'), t.Literal('private')])),
+      }),
+    })
+    .post('/organizations/:organizationSlug/courses', async ({ params, body, headers, status }) => {
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      const organization = getOrganizationBySlug(db, params.organizationSlug);
+      if (!organization) {
+        return status(404, notFound('Organization not found'));
+      }
+
+      if (!isOrganizationAdminOrOwner(db, organization.id, userId)) {
+        return status(403, forbidden('Only admins can create courses'));
+      }
+
+      if (body.status && body.status !== 'draft') {
+        return status(400, badRequest('New courses must start as draft'));
+      }
+
+      try {
+        const course = createCourse(db, {
+          organizationId: organization.id,
+          slug: body.slug,
+          name: body.name,
+          cover: body.cover,
+          description: body.description,
+        });
+
+        return course;
+      } catch (error) {
+        return status(409, { status: 409, error: (error as Error).message });
+      }
+    }, {
+      body: t.Object({
+        slug: t.Optional(t.String()),
+        name: t.String(),
+        cover: t.String(),
+        description: t.String(),
+        status: t.Optional(t.Literal('draft')),
+      }),
+    })
+    .patch('/organizations/:organizationSlug/courses/:courseSlug', async ({ params, body, headers, status }) => {
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+
+      if (!course) {
+        return status(404, notFound('Course not found'));
+      }
+
+      if (!canUserEditCourse(db, course.id, userId)) {
+        return status(403, forbidden('Course can only be edited in draft mode by admins'));
+      }
+
+      try {
+        return updateCourse(db, course.id, body);
+      } catch (error) {
+        return status(409, { status: 409, error: (error as Error).message });
+      }
+    }, {
+      body: t.Object({
+        slug: t.Optional(t.String()),
+        name: t.Optional(t.String()),
+        cover: t.Optional(t.String()),
+        description: t.Optional(t.String()),
+      }),
+    })
+    .post('/organizations/:organizationSlug/courses/:courseSlug/publish', async ({ params, headers, status }) => {
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+
+      if (!course) {
+        return status(404, notFound('Course not found'));
+      }
+
+      if (!canUserEditCourse(db, course.id, userId)) {
+        return status(403, forbidden('Course can only be published by admins'));
+      }
+
+      return publishCourse(db, course.id);
+    })
+    .post('/organizations/:organizationSlug/courses/:courseSlug/enroll', async ({ params, headers, status }) => {
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+
+      if (!course) {
+        return status(404, notFound('Course not found'));
+      }
+
+      if (!canUserViewCourse(db, course.id, userId)) {
+        return status(403, forbidden('Course access denied'));
+      }
+
+      try {
+        const enrollment = enrollInCourse(db, course.id, userId);
+        return enrollment;
+      } catch (error) {
+        return status(409, { status: 409, error: (error as Error).message });
+      }
+    })
+    .post('/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId/attempts', async ({ params, body, headers, status }) => {
+      const userId = await getCurrentUserId(jwtSecret, headers.authorization);
+
+      if (!userId) {
+        return status(401, invalidJwt());
+      }
+
+      const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+
+      if (!course) {
+        return status(404, notFound('Course not found'));
+      }
+
+      const blockId = Number(params.blockId);
+
+      if (!Number.isInteger(blockId)) {
+        return status(400, badRequest('Invalid block id'));
+      }
+
+      if (!isBlockUnlockedForUser(db, course.id, blockId, userId)) {
+        return status(403, forbidden('Block is locked'));
+      }
+
+      const progress = createProgressAttempt(db, {
+        userId,
+        blockId,
+        correct: body.correct,
+      });
+
+      return progress;
+    }, {
+      body: t.Object({
+        correct: t.Boolean(),
+      }),
     });
 }
 
 export function resetDatabase(db: Database) {
-  clearUsers(db);
+  clearDatabase(db);
 }
 
 export type { User };

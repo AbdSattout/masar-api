@@ -1,17 +1,10 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { createApp } from '../src/app';
-import { clearUsers } from '../src/db';
+import { clearDatabase, initializeSchema } from '../src/db';
 
 const db = new Database(':memory:');
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  telegramId TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  picture TEXT NOT NULL
-);
-`);
+initializeSchema(db);
 
 const verifyTelegramToken = async (idToken: string) => {
   if (idToken !== 'valid-id-token') {
@@ -33,7 +26,7 @@ const app = createApp({
 });
 
 afterEach(() => {
-  clearUsers(db);
+  clearDatabase(db);
 });
 
 describe('auth routes', () => {
