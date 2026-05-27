@@ -30,6 +30,19 @@ afterEach(() => {
 });
 
 describe('auth routes', () => {
+  it('exposes response schemas in OpenAPI', async () => {
+    const response = await app.handle(new Request('http://localhost/openapi/json'));
+
+    expect(response.status).toBe(200);
+
+    const spec = (await response.json()) as {
+      paths?: Record<string, { post?: { responses?: Record<string, unknown> } }>;
+    };
+
+    expect(spec.paths?.['/auth/login']?.post?.responses?.['200']).toBeTruthy();
+    expect(spec.paths?.['/users/me']?.get?.responses?.['200']).toBeTruthy();
+  });
+
   it('logs in and returns a token and user', async () => {
     const response = await app.handle(
       new Request('http://localhost/auth/login', {

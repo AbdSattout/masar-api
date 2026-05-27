@@ -45,6 +45,115 @@ type CreateAppOptions = {
   } | null>;
 };
 
+const errorSchema = t.Object({
+  status: t.Number(),
+  error: t.String(),
+});
+
+const userSchema = t.Object({
+  id: t.Number(),
+  name: t.String(),
+  picture: t.String(),
+});
+
+const authLoginResponseSchema = t.Object({
+  token: t.String(),
+  user: userSchema,
+});
+
+const availabilitySchema = t.Object({
+  available: t.Boolean(),
+});
+
+const organizationSchema = t.Object({
+  id: t.Number(),
+  slug: t.String(),
+  name: t.String(),
+  image: t.String(),
+  description: t.String(),
+  visibility: t.Union([t.Literal('public'), t.Literal('private')]),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+});
+
+const courseSchema = t.Object({
+  id: t.Number(),
+  organizationId: t.Number(),
+  slug: t.String(),
+  name: t.String(),
+  cover: t.String(),
+  description: t.String(),
+  status: t.Union([t.Literal('draft'), t.Literal('published')]),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+});
+
+const chapterSchema = t.Object({
+  id: t.Number(),
+  name: t.String(),
+  lessons: t.Array(
+    t.Object({
+      id: t.Number(),
+      name: t.String(),
+    })
+  ),
+});
+
+const questionSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  text: t.String(),
+  options: t.Array(t.String()),
+  correctOptionIndex: t.Number(),
+  difficulty: t.Union([t.Literal('easy'), t.Literal('medium'), t.Literal('hard')]),
+  shuffleOptions: t.Boolean(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+});
+
+const blockSchema = t.Object({
+  id: t.Number(),
+  lessonId: t.Number(),
+  content: t.String(),
+  questionId: t.Number(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+});
+
+const progressSchema = t.Object({
+  id: t.Number(),
+  userId: t.Number(),
+  blockId: t.Number(),
+  completed: t.Boolean(),
+  correct: t.Boolean(),
+  attempts: t.Number(),
+  completedAt: t.Union([t.Number(), t.Null()]),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+});
+
+const enrollmentSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  userId: t.Number(),
+  enrolledAt: t.Number(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+});
+
+const courseDetailResponseSchema = t.Object({
+  course: courseSchema,
+  chapters: t.Array(chapterSchema),
+  nextBlockId: t.Union([t.Number(), t.Null()]),
+  totalBlocks: t.Number(),
+});
+
+const blockDetailResponseSchema = t.Object({
+  block: blockSchema,
+  question: questionSchema,
+  progress: t.Union([progressSchema, t.Null()]),
+});
+
 const sevenDays = 7 * 24 * 60 * 60;
 
 function invalidJwt() {
@@ -136,6 +245,10 @@ export function createApp(options: CreateAppOptions = {}) {
         body: t.Object({
           idToken: t.String(),
         }),
+        response: {
+          200: authLoginResponseSchema,
+          401: errorSchema,
+        },
       }
     )
     .get('/users/me', async ({ headers, status }) => {
@@ -155,10 +268,19 @@ export function createApp(options: CreateAppOptions = {}) {
         name: user.name,
         picture: user.picture,
       };
+    }, {
+      response: {
+        200: userSchema,
+        401: errorSchema,
+      },
     })
     .get('/organizations/slug-availability/:slug', ({ params }) => ({
       available: getOrganizationSlugAvailability(db, params.slug),
-    }))
+    }), {
+      response: {
+        200: availabilitySchema,
+      },
+    })
     .get('/organizations/:organizationSlug/courses/slug-availability/:slug', ({ params, status }) => {
       const organization = getOrganizationBySlug(db, params.organizationSlug);
 
@@ -169,6 +291,11 @@ export function createApp(options: CreateAppOptions = {}) {
       return {
         available: getCourseSlugAvailability(db, organization.slug, params.slug),
       };
+    }, {
+      response: {
+        200: availabilitySchema,
+        404: errorSchema,
+      },
     })
     .get('/organizations/:organizationSlug/courses/:courseSlug', async ({ params, headers, status }) => {
       const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
@@ -204,6 +331,13 @@ export function createApp(options: CreateAppOptions = {}) {
         nextBlockId: nextBlock?.id ?? null,
         totalBlocks,
       };
+    }, {
+      response: {
+        200: courseDetailResponseSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+      },
     })
     .get('/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId', async ({ params, headers, status }) => {
       const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
@@ -258,8 +392,17 @@ export function createApp(options: CreateAppOptions = {}) {
       return {
         block,
         question,
-        progress,
+        progress: progress ?? null,
       };
+    }, {
+      response: {
+        200: blockDetailResponseSchema,
+        400: errorSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        500: errorSchema,
+      },
     })
     .post('/organizations', async ({ body, headers, status }) => {
       const userId = await getCurrentUserId(jwtSecret, headers.authorization);
@@ -290,6 +433,11 @@ export function createApp(options: CreateAppOptions = {}) {
         description: t.String(),
         visibility: t.Optional(t.Union([t.Literal('public'), t.Literal('private')])),
       }),
+      response: {
+        200: organizationSchema,
+        401: errorSchema,
+        409: errorSchema,
+      },
     })
     .post('/organizations/:organizationSlug/courses', async ({ params, body, headers, status }) => {
       const userId = await getCurrentUserId(jwtSecret, headers.authorization);
@@ -332,6 +480,14 @@ export function createApp(options: CreateAppOptions = {}) {
         description: t.String(),
         status: t.Optional(t.Literal('draft')),
       }),
+      response: {
+        200: courseSchema,
+        400: errorSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
     })
     .patch('/organizations/:organizationSlug/courses/:courseSlug', async ({ params, body, headers, status }) => {
       const userId = await getCurrentUserId(jwtSecret, headers.authorization);
@@ -362,6 +518,13 @@ export function createApp(options: CreateAppOptions = {}) {
         cover: t.Optional(t.String()),
         description: t.Optional(t.String()),
       }),
+      response: {
+        200: courseSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
     })
     .post('/organizations/:organizationSlug/courses/:courseSlug/publish', async ({ params, headers, status }) => {
       const userId = await getCurrentUserId(jwtSecret, headers.authorization);
@@ -381,6 +544,13 @@ export function createApp(options: CreateAppOptions = {}) {
       }
 
       return publishCourse(db, course.id);
+    }, {
+      response: {
+        200: courseSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+      },
     })
     .post('/organizations/:organizationSlug/courses/:courseSlug/enroll', async ({ params, headers, status }) => {
       const userId = await getCurrentUserId(jwtSecret, headers.authorization);
@@ -405,6 +575,14 @@ export function createApp(options: CreateAppOptions = {}) {
       } catch (error) {
         return status(409, { status: 409, error: (error as Error).message });
       }
+    }, {
+      response: {
+        200: enrollmentSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
     })
     .post('/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId/attempts', async ({ params, body, headers, status }) => {
       const userId = await getCurrentUserId(jwtSecret, headers.authorization);
@@ -440,6 +618,13 @@ export function createApp(options: CreateAppOptions = {}) {
       body: t.Object({
         correct: t.Boolean(),
       }),
+      response: {
+        200: progressSchema,
+        400: errorSchema,
+        401: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+      },
     });
 }
 

@@ -10,6 +10,8 @@ Commands
 Guidelines for contributors
 - When you add or modify behavior, include tests and a deterministic seed script so others can reproduce and verify your changes.
 - After making changes, commit them with a concise message describing why the change was made.
+- For Elysia OpenAPI routes, add explicit `response` schemas or named `.model()` references for every documented status code; do not rely on inferred TypeScript return types or `fromTypes()` alone.
+- If you use OpenAPI type generation, export the app instance and make sure the TypeScript toolchain is available so the generator can resolve declarations.
 - Use proper HTTP status codes for errors and warnings so front-end integration stays simple.
 - Treat org and course slugs as first-class identifiers.
 - Org slugs are unique across the app; course slugs are unique within an org.
