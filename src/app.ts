@@ -24,7 +24,10 @@ function invalidJwt() {
 export function createApp(options: CreateAppOptions = {}) {
   const db = options.db ?? openDatabase();
   const jwtSecret = options.jwtSecret ?? process.env.JWT_SECRET;
-  const telegramClientId = options.telegramClientId ?? process.env.TELEGRAM_OAUTH_CLIENT_ID;
+  const telegramClientId =
+    options.telegramClientId ??
+    process.env.TELEGRAM_OAUTH_CLIENT_ID ??
+    process.env.AUTH_CLIENT_ID;
   const verifyToken = options.verifyTelegramToken ?? verifyTelegramIdToken;
 
   if (!jwtSecret) {

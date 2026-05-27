@@ -135,4 +135,44 @@ describe('auth routes', () => {
       error: 'Invalid idToken',
     });
   });
+
+  it('accepts the legacy AUTH_CLIENT_ID env name', async () => {
+    const previousTelegramClientId = process.env.TELEGRAM_OAUTH_CLIENT_ID;
+    const previousAuthClientId = process.env.AUTH_CLIENT_ID;
+
+    delete process.env.TELEGRAM_OAUTH_CLIENT_ID;
+    process.env.AUTH_CLIENT_ID = 'legacy-client-id';
+
+    const observedClientIds: string[] = [];
+
+    const envApp = createApp({
+      db,
+      jwtSecret: 'test-secret',
+      verifyTelegramToken: async (_idToken, clientId) => {
+        observedClientIds.push(clientId);
+
+        return {
+          id: 'telegram-456',
+          name: 'Grace Hopper',
+          picture: 'https://example.com/grace.png',
+        };
+      },
+    });
+
+    const response = await envApp.handle(
+      new Request('http://localhost/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ idToken: 'valid-id-token' }),
+      })
+    );
+
+    process.env.TELEGRAM_OAUTH_CLIENT_ID = previousTelegramClientId;
+    process.env.AUTH_CLIENT_ID = previousAuthClientId;
+
+    expect(response.status).toBe(200);
+    expect(observedClientIds).toEqual(['legacy-client-id']);
+  });
 });
