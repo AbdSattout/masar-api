@@ -1,4 +1,5 @@
 import { Elysia, t } from 'elysia';
+import { openapi } from '@elysia/openapi';
 import { clearUsers, getOrCreateUser, getUserById, openDatabase, type User } from './db';
 import { signJwt, verifyJwt } from './jwt';
 import { verifyTelegramIdToken } from './telegram';
@@ -39,6 +40,16 @@ export function createApp(options: CreateAppOptions = {}) {
   }
 
   return new Elysia()
+    .use(
+      openapi({
+        documentation: {
+          info: {
+            title: 'Masar API',
+            version: '1.0.0',
+          },
+        },
+      })
+    )
     .post(
       '/auth/login',
       async ({ body, status }) => {
