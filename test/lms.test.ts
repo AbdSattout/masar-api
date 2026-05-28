@@ -588,6 +588,73 @@ describe('lms routes', () => {
     expect(data.lesson.blocks.length).toBe(3);
   });
 
+  it('hides the correct answer until the learner solves the block', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+    createUser(db, {
+      telegramId: 'telegram-student',
+      name: 'Student User',
+      picture: 'https://example.com/student.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'answer-org',
+      name: 'Answer Org',
+      image: 'https://example.com/org.png',
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'answer-course',
+      name: 'Answer Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const chapter = createChapter(db, { courseId: course.id, name: 'Chapter 1' })!;
+    const lesson = createLesson(db, { chapterId: chapter.id, name: 'Lesson 1' })!;
+    const question = createQuestion(db, { courseId: course.id, text: 'Q?', options: ['A', 'B'], correctOptionIndex: 1, difficulty: 'easy' })!;
+    const block = createBlock(db, { lessonId: lesson.id, content: 'Block', questionId: question.id })!;
+
+    publishCourse(db, course.id);
+    enrollInCourse(db, course.id, 2);
+
+    const beforeResponse = await app.handle(
+      new Request(`http://localhost/mobile/organizations/answer-org/courses/answer-course/blocks/${block.id}`, {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    expect(beforeResponse.status).toBe(200);
+    const beforeData = await beforeResponse.json() as any;
+    expect(beforeData.question.correctOptionIndex).toBeNull();
+
+    await app.handle(
+      new Request(`http://localhost/mobile/organizations/answer-org/courses/answer-course/blocks/${block.id}/attempt`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${await login('student-token')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ selectedOptionIndex: 1 }),
+      })
+    );
+
+    const afterResponse = await app.handle(
+      new Request(`http://localhost/mobile/organizations/answer-org/courses/answer-course/blocks/${block.id}`, {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    const afterData = await afterResponse.json() as any;
+    expect(afterData.question.correctOptionIndex).toBe(1);
+  });
+
   it('increments attempts only on wrong answers', () => {
     const owner = createUser(db, {
       telegramId: 'telegram-owner',

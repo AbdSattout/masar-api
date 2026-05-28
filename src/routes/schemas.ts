@@ -189,6 +189,18 @@ export const questionSchema = t.Object({
   updatedAt: t.Number(),
 }, { description: 'Question attached to a learning block.' });
 
+export const mobileQuestionSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  text: t.String(),
+  options: t.Array(t.String()),
+  correctOptionIndex: t.Union([t.Number(), t.Null()]),
+  difficulty: t.Union([t.Literal('easy'), t.Literal('medium'), t.Literal('hard')]),
+  shuffleOptions: t.Boolean(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Mobile question that hides the answer until the learner solves it.' });
+
 export const blockSchema = t.Object({
   id: t.Number(),
   lessonId: t.Number(),
@@ -246,7 +258,7 @@ export const mobileBlockDetailResponseSchema = t.Object({
     createdAt: t.Number(),
     updatedAt: t.Number(),
   }),
-  question: questionSchema,
+  question: mobileQuestionSchema,
   progress: t.Union([progressSchema, t.Null()]),
 }, { description: 'Mobile block payload with lesson context and ordered block ids.' });
 

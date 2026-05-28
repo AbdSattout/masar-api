@@ -378,6 +378,9 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     }
 
     const lessonBlocks = listBlocksByCourseId(db, course.id).filter((entry) => entry.lessonId === lesson.id).map((entry) => entry.id);
+    const revealedQuestion = progress?.completed
+      ? question
+      : { ...question, correctOptionIndex: null };
 
     return {
       block: {
@@ -395,7 +398,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
         createdAt: lesson.createdAt,
         updatedAt: lesson.updatedAt,
       },
-      question,
+      question: revealedQuestion,
       progress: progress ?? null,
     };
   }, {
