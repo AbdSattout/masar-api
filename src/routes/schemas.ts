@@ -19,6 +19,16 @@ export const organizationSchema = t.Object({
   updatedAt: t.Number(),
 }, { description: 'Organization record returned by organization endpoints.' });
 
+export const dashboardOrganizationSchema = t.Object({
+  organization: organizationSchema,
+  role: t.Union([t.Literal('owner'), t.Literal('admin')]),
+}, { description: 'Organization managed by the authenticated dashboard user.' });
+
+export const mobileOrganizationSchema = t.Object({
+  organization: organizationSchema,
+  role: t.Union([t.Literal('owner'), t.Literal('admin'), t.Literal('student'), t.Null()]),
+}, { description: 'Organization visible to a student in the mobile app.' });
+
 export const courseSchema = t.Object({
   id: t.Number(),
   organizationId: t.Number(),
@@ -31,12 +41,120 @@ export const courseSchema = t.Object({
   updatedAt: t.Number(),
 }, { description: 'Course record returned by course endpoints.' });
 
+export const courseLinkSchema = t.Object({
+  id: t.Number(),
+  slug: t.String(),
+  name: t.String(),
+  cover: t.String(),
+  description: t.String(),
+  status: t.Union([t.Literal('draft'), t.Literal('published')]),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Course record returned in course lists.' });
+
+export const courseQuestionSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  text: t.String(),
+  options: t.Array(t.String()),
+  correctOptionIndex: t.Number(),
+  difficulty: t.Union([t.Literal('easy'), t.Literal('medium'), t.Literal('hard')]),
+  shuffleOptions: t.Boolean(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Question from the course question bank.' });
+
+export const courseBlockSchema = t.Object({
+  id: t.Number(),
+  lessonId: t.Number(),
+  content: t.String(),
+  questionId: t.Number(),
+  completed: t.Optional(t.Boolean()),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Block in a lesson, optionally decorated with mobile progress.' });
+
+export const chapterRecordSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  name: t.String(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Chapter record returned by dashboard editing endpoints.' });
+
+export const lessonRecordSchema = t.Object({
+  id: t.Number(),
+  chapterId: t.Number(),
+  name: t.String(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Lesson record returned by dashboard editing endpoints.' });
+
+export const lessonSchema = t.Object({
+  id: t.Number(),
+  chapterId: t.Number(),
+  name: t.String(),
+  blocks: t.Array(courseBlockSchema),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Lesson containing ordered blocks.' });
+
+export const chapterWithLessonsSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  name: t.String(),
+  lessons: t.Array(lessonSchema),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Chapter tree with lessons and blocks.' });
+
+export const courseProgressSummarySchema = t.Object({
+  totalBlocks: t.Number(),
+  completedBlocks: t.Number(),
+  progressPercent: t.Number(),
+  nextBlockId: t.Union([t.Number(), t.Null()]),
+  lastCompletedBlockId: t.Union([t.Number(), t.Null()]),
+}, { description: 'Progress summary for a mobile course detail view.' });
+
+export const courseTreeSchema = t.Object({
+  course: courseSchema,
+  chapters: t.Array(chapterWithLessonsSchema),
+  questions: t.Array(courseQuestionSchema),
+}, { description: 'Editable course tree returned to the dashboard.' });
+
+export const mobileCourseTreeSchema = t.Object({
+  course: courseSchema,
+  chapters: t.Array(t.Object({
+    id: t.Number(),
+    courseId: t.Number(),
+    name: t.String(),
+    createdAt: t.Number(),
+    updatedAt: t.Number(),
+    lessons: t.Array(t.Object({
+      id: t.Number(),
+      chapterId: t.Number(),
+      name: t.String(),
+      createdAt: t.Number(),
+      updatedAt: t.Number(),
+      blocks: t.Array(courseBlockSchema),
+    })),
+  })),
+  progress: courseProgressSummarySchema,
+}, { description: 'Mobile course tree with progress state and completion markers.' });
+
+export const dashboardCourseSummarySchema = t.Object({
+  course: courseSchema,
+  chapters: t.Array(chapterWithLessonsSchema),
+  questions: t.Array(courseQuestionSchema),
+}, { description: 'Dashboard course payload for editing metadata, lessons, blocks, and question bank.' });
+
 export const chapterSchema = t.Object({
   id: t.Number(),
+  courseId: t.Number(),
   name: t.String(),
-  lessons: t.Array(
-    t.Object({ id: t.Number(), name: t.String() })
-  ),
+  lessons: t.Array(t.Object({ id: t.Number(), chapterId: t.Number(), name: t.String() })),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
 }, { description: 'Chapter outline with lesson names for course details.' });
 
 export const questionSchema = t.Object({

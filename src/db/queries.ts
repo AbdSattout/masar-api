@@ -17,9 +17,15 @@ import { normalizeSlug, now } from './utils';
 import type {
   User,
   TelegramClaims,
+  Organization,
   OrganizationVisibility,
   OrganizationRole,
   CourseStatus,
+  Course,
+  Chapter,
+  Lesson,
+  Question,
+  Block,
   QuestionDifficulty,
   XpEventType,
 } from './types';
@@ -227,6 +233,35 @@ export function getOrganizationBySlug(db: Database, slug: string) {
   return row ? mapOrganization(row) : undefined;
 }
 
+export function listOrganizationsByMemberRoles(db: Database, userId: number, roles: OrganizationRole[] = ['owner', 'admin']) {
+  const placeholders = roles.map(() => '?').join(', ');
+  return db.prepare(
+    `SELECT organizations.id, organizations.slug, organizations.name, organizations.image, organizations.description, organizations.visibility, organizations.created_at, organizations.updated_at, organization_members.role
+     FROM organizations
+     JOIN organization_members ON organization_members.organization_id = organizations.id
+     WHERE organization_members.user_id = ? AND organization_members.role IN (${placeholders})
+     ORDER BY organizations.created_at, organizations.id`
+  ).all(userId, ...roles).map((row: any) => ({
+    organization: mapOrganization(row),
+    role: row.role as OrganizationRole,
+  }));
+}
+
+export function listAccessibleOrganizations(db: Database, userId?: number | null) {
+  return db.prepare(
+    `SELECT organizations.id, organizations.slug, organizations.name, organizations.image, organizations.description, organizations.visibility, organizations.created_at, organizations.updated_at, organization_members.role
+     FROM organizations
+     LEFT JOIN organization_members
+       ON organization_members.organization_id = organizations.id
+      AND organization_members.user_id = ?
+     WHERE organizations.visibility = 'public' OR organization_members.user_id IS NOT NULL
+     ORDER BY organizations.created_at, organizations.id`
+  ).all(userId ?? null).map((row: any) => ({
+    organization: mapOrganization(row),
+    role: (row.role ?? null) as OrganizationRole | null,
+  }));
+}
+
 export function isOrganizationSlugAvailable(db: Database, slug: string) {
   return !getOrganizationBySlug(db, slug);
 }
@@ -276,6 +311,10 @@ export function ensureOrganizationMember(db: Database, organizationId: number, u
 export function getCourseById(db: Database, id: number) {
   const row = db.prepare('SELECT id, organization_id, slug, name, cover, description, status, created_at, updated_at FROM courses WHERE id = ?').get(id);
   return row ? mapCourse(row) : undefined;
+}
+
+export function listCoursesByOrganizationId(db: Database, organizationId: number) {
+  return db.prepare('SELECT id, organization_id, slug, name, cover, description, status, created_at, updated_at FROM courses WHERE organization_id = ? ORDER BY created_at, id').all(organizationId).map(mapCourse);
 }
 
 export function getCourseByOrganizationAndSlug(db: Database, organizationId: number, slug: string) {
@@ -344,6 +383,69 @@ export function updateCourse(db: Database, courseId: number, input: Partial<Pick
   return getCourseById(db, courseId);
 }
 
+export function getChapterById(db: Database, id: number) {
+  const row = db.prepare('SELECT id, course_id, name, created_at, updated_at FROM chapters WHERE id = ?').get(id);
+  return row ? mapChapter(row) : undefined;
+}
+
+export function getLessonById(db: Database, id: number) {
+  const row = db.prepare('SELECT id, chapter_id, name, created_at, updated_at FROM lessons WHERE id = ?').get(id);
+  return row ? mapLesson(row) : undefined;
+}
+
+export function listQuestionsByCourseId(db: Database, courseId: number) {
+  return db.prepare('SELECT id, course_id, text, options, correct_option_index, difficulty, shuffle_options, created_at, updated_at FROM questions WHERE course_id = ? ORDER BY created_at, id').all(courseId).map(mapQuestion);
+}
+
+export function updateChapter(db: Database, chapterId: number, input: { name?: string }) {
+  const chapter = getChapterById(db, chapterId);
+  if (!chapter) throw new Error('Chapter not found');
+
+  const timestamp = now();
+  db.prepare('UPDATE chapters SET name = ?, updated_at = ? WHERE id = ?').run(input.name ?? chapter.name, timestamp, chapterId);
+
+  return getChapterById(db, chapterId);
+}
+
+export function updateLesson(db: Database, lessonId: number, input: { name?: string }) {
+  const lesson = getLessonById(db, lessonId);
+  if (!lesson) throw new Error('Lesson not found');
+
+  const timestamp = now();
+  db.prepare('UPDATE lessons SET name = ?, updated_at = ? WHERE id = ?').run(input.name ?? lesson.name, timestamp, lessonId);
+
+  return getLessonById(db, lessonId);
+}
+
+export function updateBlock(db: Database, blockId: number, input: { content?: string; questionId?: number }) {
+  const block = getBlockById(db, blockId);
+  if (!block) throw new Error('Block not found');
+
+  const timestamp = now();
+  db.prepare('UPDATE blocks SET content = ?, question_id = ?, updated_at = ? WHERE id = ?').run(input.content ?? block.content, input.questionId ?? block.questionId, timestamp, blockId);
+
+  return getBlockById(db, blockId);
+}
+
+export function updateQuestion(db: Database, questionId: number, input: Partial<Pick<Question, 'text' | 'options' | 'correctOptionIndex' | 'difficulty' | 'shuffleOptions'>>) {
+  const question = getQuestionById(db, questionId);
+  if (!question) throw new Error('Question not found');
+
+  const timestamp = now();
+  db.prepare('UPDATE questions SET text = ?, options = ?, correct_option_index = ?, difficulty = ?, shuffle_options = ?, updated_at = ? WHERE id = ?')
+    .run(
+      input.text ?? question.text,
+      JSON.stringify(input.options ?? question.options),
+      input.correctOptionIndex ?? question.correctOptionIndex,
+      input.difficulty ?? question.difficulty,
+      (input.shuffleOptions ?? question.shuffleOptions) ? 1 : 0,
+      timestamp,
+      questionId
+    );
+
+  return getQuestionById(db, questionId);
+}
+
 export function publishCourse(db: Database, courseId: number) {
   const course = getCourseById(db, courseId);
   if (!course) throw new Error('Course not found');
@@ -358,13 +460,15 @@ export function createChapter(db: Database, input: { courseId: number; name: str
   const timestamp = now();
   const result = db.prepare('INSERT INTO chapters (course_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(input.courseId, input.name, timestamp, timestamp);
 
-  return db.prepare('SELECT id, course_id, name, created_at, updated_at FROM chapters WHERE id = ?').get(Number(result.lastInsertRowid)) as any;
+  const row = db.prepare('SELECT id, course_id, name, created_at, updated_at FROM chapters WHERE id = ?').get(Number(result.lastInsertRowid));
+  return row ? mapChapter(row) : undefined;
 }
 
 export function createLesson(db: Database, input: { chapterId: number; name: string }) {
   const timestamp = now();
   const result = db.prepare('INSERT INTO lessons (chapter_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(input.chapterId, input.name, timestamp, timestamp);
-  return db.prepare('SELECT id, chapter_id, name, created_at, updated_at FROM lessons WHERE id = ?').get(Number(result.lastInsertRowid)) as any;
+  const row = db.prepare('SELECT id, chapter_id, name, created_at, updated_at FROM lessons WHERE id = ?').get(Number(result.lastInsertRowid));
+  return row ? mapLesson(row) : undefined;
 }
 
 export function createQuestion(db: Database, input: { courseId: number; text: string; options: string[]; correctOptionIndex: number; difficulty: QuestionDifficulty; shuffleOptions?: boolean; }) {
@@ -417,9 +521,9 @@ export function listBlocksByLessonId(db: Database, lessonId: number) {
 
 export function listBlocksByCourseId(db: Database, courseId: number) {
   return db.prepare(`SELECT blocks.id, blocks.lesson_id, blocks.content, blocks.question_id, blocks.created_at, blocks.updated_at
-       FROM blocks
-       JOIN lessons ON lessons.id = blocks.lesson_id
-       JOIN chapters ON chapters.id = lessons.chapter_id
+        FROM blocks
+        JOIN lessons ON lessons.id = blocks.lesson_id
+        JOIN chapters ON chapters.id = lessons.chapter_id
        WHERE chapters.course_id = ?
        ORDER BY blocks.created_at, blocks.id`).all(courseId).map(mapBlock);
 }
@@ -497,6 +601,18 @@ export function createProgressAttempt(db: Database, input: { userId: number; blo
 export function getProgress(db: Database, userId: number, blockId: number) {
   const row = db.prepare('SELECT id, user_id, block_id, completed, correct, attempts, completed_at, created_at, updated_at FROM progress WHERE user_id = ? AND block_id = ?').get(userId, blockId);
   return row ? mapProgress(row) : undefined;
+}
+
+export function listProgressByCourseAndUserId(db: Database, courseId: number, userId: number) {
+  return db.prepare(
+    `SELECT progress.id, progress.user_id, progress.block_id, progress.completed, progress.correct, progress.attempts, progress.completed_at, progress.created_at, progress.updated_at
+     FROM progress
+     JOIN blocks ON blocks.id = progress.block_id
+     JOIN lessons ON lessons.id = blocks.lesson_id
+     JOIN chapters ON chapters.id = lessons.chapter_id
+     WHERE chapters.course_id = ? AND progress.user_id = ?
+     ORDER BY progress.updated_at DESC, progress.id DESC`
+  ).all(courseId, userId).map(mapProgress);
 }
 
 export function createXpEvent(db: Database, input: { type: XpEventType; referenceId: number; amount: number }) {

@@ -29,8 +29,11 @@ Before running tests or server, run: bun install
 Code organization updates
 - Routes: the single-file routes in src/app.ts have been split into route modules under src/routes/ for clarity and easier testing. Current modules:
   - src/routes/auth.ts — authentication and profile endpoints (/auth/login, /users/me).
-  - src/routes/lms.ts — LMS-related endpoints (organizations, courses, blocks, enrollments, progress).
+  - src/routes/dashboard.ts — dashboard/admin LMS endpoints for org ownership, course editing, chapter/lesson/block/question management, and publishing.
+  - src/routes/mobile.ts — mobile/student LMS endpoints for discoverable orgs, published courses, enrollment, study flow, and progress.
   - src/routes/common.ts — small shared helpers used by route modules (error helpers, JWT helper).
+
+- LMS separation rule: keep dashboard and mobile behavior in separate routes and separate OpenAPI tags. Dashboard endpoints must expose only orgs/courses a user manages; mobile endpoints must expose only student discovery, enrollment, study, and progress flows. Do not mix admin edit handlers into mobile routes or student study handlers into dashboard routes.
 
 - DB module layout (refactor): the large monolithic src/db.ts has been split into smaller files under src/db/ to improve maintainability:
   - src/db/types.ts — All exported TypeScript types used across the application.

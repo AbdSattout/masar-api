@@ -64,7 +64,7 @@ async function login(idToken: string) {
 }
 
 describe('lms routes', () => {
-  it('checks organization and course slug availability', async () => {
+  it('checks dashboard and mobile organization/courses availability', async () => {
     const owner = createUser(db, {
       telegramId: 'owner',
       name: 'Owner User',
@@ -87,16 +87,24 @@ describe('lms routes', () => {
       description: 'Course',
     });
 
-    const orgResponse = await app.handle(new Request('http://localhost/organizations/slug-availability/masar-org'));
+    const orgResponse = await app.handle(new Request('http://localhost/dashboard/organizations/slug-availability/masar-org'));
     expect(orgResponse.status).toBe(200);
     expect(await orgResponse.json()).toEqual({ available: false });
 
     const courseResponse = await app.handle(
-      new Request('http://localhost/organizations/masar-org/courses/slug-availability/intro')
+      new Request('http://localhost/dashboard/organizations/masar-org/courses/slug-availability/intro')
     );
 
     expect(courseResponse.status).toBe(200);
     expect(await courseResponse.json()).toEqual({ available: false });
+
+    const mobileOrgResponse = await app.handle(
+      new Request('http://localhost/mobile/organizations', {
+        headers: { Authorization: `Bearer ${await login('owner-token')}` },
+      })
+    );
+
+    expect(mobileOrgResponse.status).toBe(200);
   });
 
   it('hides private org courses from non members', async () => {
@@ -126,10 +134,12 @@ describe('lms routes', () => {
     publishCourse(db, course.id);
 
     const response = await app.handle(
-      new Request('http://localhost/organizations/private-org/courses/private-course')
+      new Request('http://localhost/mobile/organizations/private-org/courses/private-course', {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
     );
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(403);
   });
 
   it('lets admins edit drafts but blocks published edits', async () => {
@@ -158,7 +168,7 @@ describe('lms routes', () => {
     const token = await login('owner-token');
 
     const patchResponse = await app.handle(
-      new Request('http://localhost/organizations/edit-org/courses/draft-course', {
+      new Request('http://localhost/dashboard/organizations/edit-org/courses/draft-course', {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -173,7 +183,7 @@ describe('lms routes', () => {
     publishCourse(db, course.id);
 
     const blockedResponse = await app.handle(
-      new Request('http://localhost/organizations/edit-org/courses/draft-course', {
+      new Request('http://localhost/dashboard/organizations/edit-org/courses/draft-course', {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -239,7 +249,7 @@ describe('lms routes', () => {
     const token = await login('student-token');
 
     const lockedResponse = await app.handle(
-      new Request(`http://localhost/organizations/study-org/courses/study-course/blocks/${block2.id}`, {
+      new Request(`http://localhost/mobile/organizations/study-org/courses/study-course/blocks/${block2.id}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
     );
@@ -249,7 +259,7 @@ describe('lms routes', () => {
     createProgressAttempt(db, { userId: 2, blockId: block1.id, correct: true });
 
     const unlockedResponse = await app.handle(
-      new Request(`http://localhost/organizations/study-org/courses/study-course/blocks/${block2.id}`, {
+      new Request(`http://localhost/mobile/organizations/study-org/courses/study-course/blocks/${block2.id}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
     );

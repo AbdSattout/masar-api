@@ -48,7 +48,8 @@ describe('auth routes', () => {
     expect(spec.paths?.['/auth/login']?.post?.summary).toBe('Sign in with Telegram');
     expect(spec.paths?.['/auth/login']?.post?.responses?.['200']?.description).toContain('JWT token');
     expect(spec.paths?.['/users/me']?.get?.summary).toBe('Get current user');
-    expect(spec.paths?.['/organizations/{organizationSlug}/courses/{courseSlug}']?.get?.summary).toBe('Get course details');
+    expect(spec.paths?.['/dashboard/organizations']?.get?.summary).toBe('List my organizations');
+    expect(spec.paths?.['/mobile/organizations']?.get?.summary).toBe('List my organizations');
   });
 
   it('logs in and returns a token and user', async () => {
