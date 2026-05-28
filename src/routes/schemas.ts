@@ -99,6 +99,16 @@ export const lessonSchema = t.Object({
   updatedAt: t.Number(),
 }, { description: 'Lesson containing ordered blocks.' });
 
+export const mobileLessonSchema = t.Object({
+  id: t.Number(),
+  chapterId: t.Number(),
+  name: t.String(),
+  completed: t.Boolean(),
+  blocks: t.Array(courseBlockSchema),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Mobile lesson with completion state based on block progress.' });
+
 export const chapterWithLessonsSchema = t.Object({
   id: t.Number(),
   courseId: t.Number(),
@@ -108,13 +118,31 @@ export const chapterWithLessonsSchema = t.Object({
   updatedAt: t.Number(),
 }, { description: 'Chapter tree with lessons and blocks.' });
 
+export const mobileChapterSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  name: t.String(),
+  completed: t.Boolean(),
+  lessons: t.Array(mobileLessonSchema),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Mobile chapter with completion state based on lesson progress.' });
+
 export const courseProgressSummarySchema = t.Object({
   totalBlocks: t.Number(),
   completedBlocks: t.Number(),
   progressPercent: t.Number(),
   nextBlockId: t.Union([t.Number(), t.Null()]),
+  resumeBlockId: t.Union([t.Number(), t.Null()]),
   lastCompletedBlockId: t.Union([t.Number(), t.Null()]),
 }, { description: 'Progress summary for a mobile course detail view.' });
+
+export const mobileCourseSummarySchema = t.Object({
+  organization: organizationSchema,
+  course: courseLinkSchema,
+  enrolled: t.Boolean(),
+  progress: courseProgressSummarySchema,
+}, { description: 'Course card shown in the mobile app with enrollment and progress state.' });
 
 export const courseTreeSchema = t.Object({
   course: courseSchema,
@@ -124,23 +152,15 @@ export const courseTreeSchema = t.Object({
 
 export const mobileCourseTreeSchema = t.Object({
   course: courseSchema,
-  chapters: t.Array(t.Object({
-    id: t.Number(),
-    courseId: t.Number(),
-    name: t.String(),
-    createdAt: t.Number(),
-    updatedAt: t.Number(),
-    lessons: t.Array(t.Object({
-      id: t.Number(),
-      chapterId: t.Number(),
-      name: t.String(),
-      createdAt: t.Number(),
-      updatedAt: t.Number(),
-      blocks: t.Array(courseBlockSchema),
-    })),
-  })),
+  chapters: t.Array(mobileChapterSchema),
   progress: courseProgressSummarySchema,
 }, { description: 'Mobile course tree with progress state and completion markers.' });
+
+export const mobileHomeSchema = t.Object({
+  organizations: t.Array(mobileOrganizationSchema),
+  enrolledCourses: t.Array(mobileCourseSummarySchema),
+  availableCourses: t.Array(mobileCourseSummarySchema),
+}, { description: 'Mobile home payload with joined organizations and course cards split by enrollment state.' });
 
 export const dashboardCourseSummarySchema = t.Object({
   course: courseSchema,
@@ -178,6 +198,14 @@ export const blockSchema = t.Object({
   updatedAt: t.Number(),
 }, { description: 'Learning block content returned by block details.' });
 
+export const mobileBlockSchema = t.Object({
+  id: t.Number(),
+  content: t.String(),
+  questionId: t.Number(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'Mobile block content returned without the lesson identifier.' });
+
 export const progressSchema = t.Object({
   id: t.Number(),
   userId: t.Number(),
@@ -207,3 +235,22 @@ export const courseDetailResponseSchema = t.Object({
 }, { description: 'Full course outline plus the next unlocked block for the current user.' });
 
 export const blockDetailResponseSchema = t.Object({ block: blockSchema, question: questionSchema, progress: t.Union([progressSchema, t.Null()]) }, { description: 'Block payload, question, and the caller\'s progress if it exists.' });
+
+export const mobileBlockDetailResponseSchema = t.Object({
+  block: mobileBlockSchema,
+  lesson: t.Object({
+    id: t.Number(),
+    chapterId: t.Number(),
+    name: t.String(),
+    blocks: t.Array(t.Number()),
+    createdAt: t.Number(),
+    updatedAt: t.Number(),
+  }),
+  question: questionSchema,
+  progress: t.Union([progressSchema, t.Null()]),
+}, { description: 'Mobile block payload with lesson context and ordered block ids.' });
+
+export const answerSubmissionSchema = t.Object({
+  correct: t.Boolean(),
+  progress: t.Union([progressSchema, t.Null()]),
+}, { description: 'Result of submitting an answer for a learning block.' });

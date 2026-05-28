@@ -107,6 +107,59 @@ describe('lms routes', () => {
     expect(mobileOrgResponse.status).toBe(200);
   });
 
+  it('shows enrolled and available courses in the mobile home feed', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+    createUser(db, {
+      telegramId: 'telegram-student',
+      name: 'Student User',
+      picture: 'https://example.com/student.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'home-org',
+      name: 'Home Org',
+      image: 'https://example.com/org.png',
+      description: 'Org',
+    });
+
+    const enrolledCourse = createCourse(db, {
+      organizationId: org.id,
+      slug: 'enrolled-course',
+      name: 'Enrolled Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+    const availableCourse = createCourse(db, {
+      organizationId: org.id,
+      slug: 'available-course',
+      name: 'Available Course',
+      cover: 'https://example.com/course2.png',
+      description: 'Course',
+    });
+
+    publishCourse(db, enrolledCourse.id);
+    publishCourse(db, availableCourse.id);
+    enrollInCourse(db, enrolledCourse.id, 2);
+
+    const response = await app.handle(
+      new Request('http://localhost/mobile/home', {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json() as any;
+    expect(data.organizations).toHaveLength(1);
+    expect(data.enrolledCourses).toHaveLength(1);
+    expect(data.availableCourses).toHaveLength(1);
+    expect(data.enrolledCourses[0].progress.progressPercent).toBe(0);
+  });
+
   it('hides private org courses from non members', async () => {
     const owner = createUser(db, {
       telegramId: 'owner',
@@ -265,6 +318,274 @@ describe('lms routes', () => {
     );
 
     expect(unlockedResponse.status).toBe(200);
+  });
+
+  it('returns mobile course progress and completion states', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+    createUser(db, {
+      telegramId: 'telegram-student',
+      name: 'Student User',
+      picture: 'https://example.com/student.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'progress-org',
+      name: 'Progress Org',
+      image: 'https://example.com/org.png',
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'progress-course',
+      name: 'Progress Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const chapter = createChapter(db, { courseId: course.id, name: 'Chapter 1' })!;
+    const lesson1 = createLesson(db, { chapterId: chapter.id, name: 'Lesson 1' })!;
+    const lesson2 = createLesson(db, { chapterId: chapter.id, name: 'Lesson 2' })!;
+
+    const q1 = createQuestion(db, { courseId: course.id, text: 'Q1?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const q2 = createQuestion(db, { courseId: course.id, text: 'Q2?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const q3 = createQuestion(db, { courseId: course.id, text: 'Q3?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+
+    const block1 = createBlock(db, { lessonId: lesson1.id, content: 'Block 1', questionId: q1.id })!;
+    const block2 = createBlock(db, { lessonId: lesson1.id, content: 'Block 2', questionId: q2.id })!;
+    const block3 = createBlock(db, { lessonId: lesson2.id, content: 'Block 3', questionId: q3.id })!;
+
+    publishCourse(db, course.id);
+    enrollInCourse(db, course.id, 2);
+
+    createProgressAttempt(db, { userId: 2, blockId: block1.id, correct: true });
+
+    const response = await app.handle(
+      new Request('http://localhost/mobile/organizations/progress-org/courses/progress-course', {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json() as any;
+    expect(data.progress.progressPercent).toBe(33);
+    expect(data.chapters[0].completed).toBe(false);
+    expect(data.chapters[0].lessons[0].completed).toBe(false);
+    expect(data.chapters[0].lessons[1].completed).toBe(false);
+
+    const courseListResponse = await app.handle(
+      new Request('http://localhost/mobile/organizations/progress-org/courses', {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    expect(courseListResponse.status).toBe(200);
+    const courseListData = await courseListResponse.json() as any;
+    expect(courseListData[0].progress.progressPercent).toBe(33);
+
+    createProgressAttempt(db, { userId: 2, blockId: block2.id, correct: true });
+    createProgressAttempt(db, { userId: 2, blockId: block3.id, correct: true });
+
+    const completedResponse = await app.handle(
+      new Request('http://localhost/mobile/organizations/progress-org/courses/progress-course', {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    const completedData = await completedResponse.json() as any;
+    expect(completedData.progress.progressPercent).toBe(100);
+    expect(completedData.chapters[0].completed).toBe(true);
+    expect(completedData.chapters[0].lessons[0].completed).toBe(true);
+    expect(completedData.chapters[0].lessons[1].completed).toBe(true);
+  });
+
+  it('submits answers from the mobile app without duplicating xp on restudy', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+    createUser(db, {
+      telegramId: 'telegram-student',
+      name: 'Student User',
+      picture: 'https://example.com/student.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'attempt-org',
+      name: 'Attempt Org',
+      image: 'https://example.com/org.png',
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'attempt-course',
+      name: 'Attempt Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const chapter = createChapter(db, { courseId: course.id, name: 'Chapter 1' })!;
+    const lesson = createLesson(db, { chapterId: chapter.id, name: 'Lesson 1' })!;
+    const question = createQuestion(db, { courseId: course.id, text: 'Q?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const secondQuestion = createQuestion(db, { courseId: course.id, text: 'Q2?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const block = createBlock(db, { lessonId: lesson.id, content: 'Block', questionId: question.id })!;
+    const secondBlock = createBlock(db, { lessonId: lesson.id, content: 'Block 2', questionId: secondQuestion.id })!;
+
+    publishCourse(db, course.id);
+    enrollInCourse(db, course.id, 2);
+
+    const token = await login('student-token');
+
+    const correctResponse = await app.handle(
+      new Request(`http://localhost/mobile/organizations/attempt-org/courses/attempt-course/blocks/${block.id}/attempt`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ selectedOptionIndex: 0 }),
+      })
+    );
+
+    expect(correctResponse.status).toBe(200);
+    const correctData = await correctResponse.json() as any;
+    expect(correctData.correct).toBe(true);
+    expect(correctData.progress.completed).toBe(true);
+    expect(correctData.progress.attempts).toBe(1);
+
+    const wrongReplayResponse = await app.handle(
+      new Request(`http://localhost/mobile/organizations/attempt-org/courses/attempt-course/blocks/${block.id}/attempt`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ selectedOptionIndex: 1 }),
+      })
+    );
+
+    expect(wrongReplayResponse.status).toBe(200);
+    const wrongReplayData = await wrongReplayResponse.json() as any;
+    expect(wrongReplayData.correct).toBe(false);
+    expect(wrongReplayData.progress.attempts).toBe(1);
+    expect(db.prepare('SELECT type, reference_id, amount FROM xp_events ORDER BY id').all()).toEqual([
+      { type: 'block_solved', reference_id: block.id, amount: 1 },
+    ]);
+    expect(secondBlock.id).toBeGreaterThan(block.id);
+  });
+
+  it('returns a resume block for the current course', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+    createUser(db, {
+      telegramId: 'telegram-student',
+      name: 'Student User',
+      picture: 'https://example.com/student.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'resume-org',
+      name: 'Resume Org',
+      image: 'https://example.com/org.png',
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'resume-course',
+      name: 'Resume Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const chapter = createChapter(db, { courseId: course.id, name: 'Chapter 1' })!;
+    const lesson = createLesson(db, { chapterId: chapter.id, name: 'Lesson 1' })!;
+    const q1 = createQuestion(db, { courseId: course.id, text: 'Q1?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const q2 = createQuestion(db, { courseId: course.id, text: 'Q2?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const block1 = createBlock(db, { lessonId: lesson.id, content: 'Block 1', questionId: q1.id })!;
+    const block2 = createBlock(db, { lessonId: lesson.id, content: 'Block 2', questionId: q2.id })!;
+
+    publishCourse(db, course.id);
+    enrollInCourse(db, course.id, 2);
+    createProgressAttempt(db, { userId: 2, blockId: block1.id, correct: true });
+
+    const response = await app.handle(
+      new Request('http://localhost/mobile/organizations/resume-org/courses/resume-course/resume', {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ blockId: block2.id });
+  });
+
+  it('returns the lesson context and ordered block ids in mobile block detail', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+    createUser(db, {
+      telegramId: 'telegram-student',
+      name: 'Student User',
+      picture: 'https://example.com/student.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'detail-org',
+      name: 'Detail Org',
+      image: 'https://example.com/org.png',
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'detail-course',
+      name: 'Detail Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const chapter = createChapter(db, { courseId: course.id, name: 'Chapter 1' })!;
+    const lesson = createLesson(db, { chapterId: chapter.id, name: 'Lesson 1' })!;
+    const q1 = createQuestion(db, { courseId: course.id, text: 'Q1?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const q2 = createQuestion(db, { courseId: course.id, text: 'Q2?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const q3 = createQuestion(db, { courseId: course.id, text: 'Q3?', options: ['A', 'B'], correctOptionIndex: 0, difficulty: 'easy' })!;
+    const block1 = createBlock(db, { lessonId: lesson.id, content: 'Block 1', questionId: q1.id })!;
+    const block2 = createBlock(db, { lessonId: lesson.id, content: 'Block 2', questionId: q2.id })!;
+    createBlock(db, { lessonId: lesson.id, content: 'Block 3', questionId: q3.id })!;
+
+    publishCourse(db, course.id);
+    enrollInCourse(db, course.id, 2);
+    createProgressAttempt(db, { userId: 2, blockId: block1.id, correct: true });
+
+    const response = await app.handle(
+      new Request(`http://localhost/mobile/organizations/detail-org/courses/detail-course/blocks/${block2.id}`, {
+        headers: { Authorization: `Bearer ${await login('student-token')}` },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json() as any;
+    expect(data.block).not.toHaveProperty('lessonId');
+    expect(data.lesson.blocks).toEqual([block1.id, block2.id, data.lesson.blocks[2]]);
+    expect(data.lesson.blocks[0]).toBe(block1.id);
+    expect(data.lesson.blocks[1]).toBe(block2.id);
+    expect(data.lesson.id).toBe(lesson.id);
+    expect(data.lesson.blocks.length).toBe(3);
   });
 
   it('increments attempts only on wrong answers', () => {

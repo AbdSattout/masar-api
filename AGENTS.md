@@ -3,6 +3,52 @@ Tech stack
 - Elysia
 - SQLite (local file)
 
+Project description
+- Arabic, community-driven LMS focused on interactive learning.
+- Users sign in with Telegram OAuth, create organizations, and build courses collaboratively.
+- Learning content is organized as organization libraries, courses, chapters, lessons, blocks, and reusable question banks.
+- Progress is tracked per block, with XP, enrollments, course publishing, and draft-only editing already implemented in the backend.
+
+Current implementation status
+- Done
+  - Telegram OAuth login with JWT session issuance
+  - Current user profile lookup
+  - Organization creation and public/private visibility
+  - Organization membership roles: owner, admin, student
+  - Course slug availability checks
+  - Draft and published course states
+  - Dashboard-only course editing and publishing
+  - Course structure: chapters, lessons, blocks
+  - Course question bank with difficulty and shuffled options
+  - Mobile home feed with joined orgs, enrolled courses, and discoverable courses
+  - Mobile course discovery, enrollment, study flow, progress view, and block locking
+  - Course chapter/lesson completion state in mobile responses
+  - Resume target lookup for the current course
+  - Mobile answer submission route that records progress and reuses existing XP rules
+  - Per-block progress tracking
+  - XP event recording for solved blocks and completed courses
+  - Deterministic seed script
+  - Core helper and mapper unit tests
+- Partial
+  - Markdown content in blocks exists, but there is no richer file library abstraction yet
+  - Courses are block-based with questions, but there is no separate quiz entity or final course quiz flow yet
+  - Mobile dashboard separation exists, but search, streaks, levels, roadmaps, certificates, and explicit no-XP restudy rules still need product-level polishing
+- Todo
+  - Organization member invites and richer collaboration workflows
+  - Reusable file library for course assets
+  - Random quiz generation from the question bank
+  - Final course quiz and course completion rules based on it
+  - XP calculation and level system with motivational messaging
+  - Weekly streak tracking and rewards
+  - Roadmaps made of ordered courses with estimated duration and difficulty
+  - Course prerequisites and placement testing
+  - Student Q&A / community answers with XP rewards
+  - Profiles, customization, badges, leaderboard, notifications, and admin/reporting tools
+  - Search across organizations and courses
+  - Certificate generation and verification
+  - Optional English translation and future video streaming support
+  - Explicit quiz retry/penalty rules for wrong answers
+
 Commands
 - Test: bun test
 - Seed: bun run src/seed.ts
@@ -22,7 +68,9 @@ Guidelines for contributors
 Required .env variables
 - JWT_SECRET (used to sign API JWTs)
 - TELEGRAM_OAUTH_CLIENT_ID
-- TELEGRAM_OAUTH_CLIENT_SECRET
+
+Optional / future environment variables
+- TELEGRAM_OAUTH_CLIENT_SECRET (not used by the current backend code)
 
 Before running tests or server, run: bun install
 
@@ -49,5 +97,42 @@ Testing
 - Unit tests have been added for core helpers and mappers:
   - test/utils.test.ts — tests for normalizeSlug, parseBoolean, parseOptions.
   - test/mappers.test.ts — tests for all mappers in src/db/mappers.ts.
+  - test/lms.test.ts — exercises the current LMS flow: org visibility, draft publishing rules, block locking, attempts, and XP events.
+
+Product backlog checklist
+- Phase 1
+  - [x] Organizations
+  - [x] Courses
+  - [x] Questions and lessons
+  - [x] Progress per course block
+  - [x] XP
+  - [x] Resume from the last completed point
+- Phase 2
+  - [ ] Add members to organizations
+  - [ ] Search for courses and organizations
+  - [ ] Random quizzes
+  - [ ] Weekly streaks
+  - [ ] Roadmaps
+  - [ ] Course prerequisites
+  - [ ] Placement test
+  - [ ] Levels and motivational messages
+  - [ ] Mobile feedback effects and sounds
+  - [ ] Certificates and verification
+  - [ ] Personalized course recommendations
+- Phase 3
+  - [ ] Profile customization
+  - [ ] Student comments and answers inside courses
+  - [ ] User publishing/community posts
+  - [ ] Badges
+  - [ ] User-vs-user quizzes
+  - [ ] Leaderboards
+  - [ ] Improved roadmaps
+  - [ ] Role expansion to owner/admin/editor
+  - [ ] AI features and paid AI workflows
+  - [ ] Admin UI and report tools
+  - [ ] Invites for private organizations or courses
+  - [ ] English language support and course translation
+  - [ ] Video streaming instead of YouTube embeds
+  - [ ] Wrong-answer retry/penalty logic
 
 Run the test suite with: bun test
