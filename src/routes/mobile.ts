@@ -22,14 +22,19 @@ import {
 import { getCurrentUserId, invalidJwt, badRequest, forbidden, notFound } from './common';
 import {
   answerSubmissionSchema,
+  badRequestSchema,
   blockDetailResponseSchema,
-  errorSchema,
+  conflictSchema,
   enrollmentSchema,
+  forbiddenSchema,
   mobileCourseSummarySchema,
   mobileCourseTreeSchema,
   mobileHomeSchema,
   mobileOrganizationSchema,
   mobileBlockDetailResponseSchema,
+  notFoundSchema,
+  serverErrorSchema,
+  unauthorizedSchema,
 } from './schemas';
 
 function requireMobileUser(jwtSecret: string, headers: any, status: any) {
@@ -200,7 +205,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     };
   }, {
     detail: { tags: ['mobile'], summary: 'Get mobile home', description: 'Returns joined organizations plus enrolled and discoverable published courses for the mobile app home screen.' },
-    response: { 200: mobileHomeSchema, 401: errorSchema },
+    response: { 200: mobileHomeSchema, 401: unauthorizedSchema },
   });
 
   app.get('/mobile/organizations', async ({ headers, status }: any) => {
@@ -210,7 +215,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     return listAccessibleOrganizations(db, userId);
   }, {
     detail: { tags: ['mobile'], summary: 'List my organizations', description: 'Returns the organizations the current student can access in the mobile app.' },
-    response: { 200: t.Array(mobileOrganizationSchema), 401: errorSchema },
+    response: { 200: t.Array(mobileOrganizationSchema), 401: unauthorizedSchema },
   });
 
   app.get('/mobile/organizations/:organizationSlug/courses', async ({ params, headers, status }: any) => {
@@ -237,7 +242,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     }, organization, userId));
   }, {
     detail: { tags: ['mobile'], summary: 'List published courses', description: 'Returns published courses visible to the mobile user.' },
-    response: { 200: t.Array(mobileCourseSummarySchema), 401: errorSchema, 403: errorSchema, 404: errorSchema },
+    response: { 200: t.Array(mobileCourseSummarySchema), 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
   });
 
   app.get('/mobile/organizations/:organizationSlug/courses/:courseSlug/resume', async ({ params, headers, status }: any) => {
@@ -261,7 +266,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     return { blockId: nextBlock?.id ?? null };
   }, {
     detail: { tags: ['mobile'], summary: 'Get resume target', description: 'Returns the next incomplete block so the mobile client can resume learning.' },
-    response: { 200: t.Object({ blockId: t.Union([t.Number(), t.Null()]) }), 401: errorSchema, 403: errorSchema, 404: errorSchema },
+    response: { 200: t.Object({ blockId: t.Union([t.Number(), t.Null()]) }), 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
   });
 
   app.get('/mobile/organizations/:organizationSlug/courses/:courseSlug', async ({ params, headers, status }: any) => {
@@ -284,7 +289,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     };
   }, {
     detail: { tags: ['mobile'], summary: 'Get course progress view', description: 'Returns the course tree with completion markers, progress percentage, and the next blocked item for the mobile student.' },
-    response: { 200: mobileCourseTreeSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema },
+    response: { 200: mobileCourseTreeSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
   });
 
   app.post('/mobile/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId/attempt', async ({ params, body, headers, status }: any) => {
@@ -336,7 +341,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
   }, {
     detail: { tags: ['mobile'], summary: 'Submit block answer', description: 'Records a block attempt for the current student and returns the updated progress. Re-submitting completed blocks does not award extra XP.' },
     body: t.Object({ selectedOptionIndex: t.Number() }),
-    response: { 200: answerSubmissionSchema, 400: errorSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: answerSubmissionSchema, 400: badRequestSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.get('/mobile/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId', async ({ params, headers, status }: any) => {
@@ -403,7 +408,7 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     };
   }, {
     detail: { tags: ['mobile'], summary: 'Get study block', description: 'Returns the block content, its lesson context, its question, and the caller progress for an unlocked block.' },
-    response: { 200: mobileBlockDetailResponseSchema, 400: errorSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: mobileBlockDetailResponseSchema, 400: badRequestSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.post('/mobile/organizations/:organizationSlug/courses/:courseSlug/enroll', async ({ params, headers, status }: any) => {
@@ -429,6 +434,6 @@ export function mobileRoutes(app: any, options: { db: any; jwtSecret: string }) 
     }
   }, {
     detail: { tags: ['mobile'], summary: 'Enroll in course', description: 'Creates an enrollment for the authenticated student when the course is visible to them.' },
-    response: { 200: enrollmentSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema },
+    response: { 200: enrollmentSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 409: conflictSchema, 500: serverErrorSchema },
   });
 }

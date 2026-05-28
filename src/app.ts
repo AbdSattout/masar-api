@@ -18,13 +18,6 @@ type CreateAppOptions = {
   } | null>;
 };
 
-const errorSchema = t.Object({
-  status: t.Number(),
-  error: t.String(),
-}, {
-  description: 'Error response returned when a request fails.',
-});
-
 const userSchema = t.Object({
   id: t.Number(),
   name: t.String(),

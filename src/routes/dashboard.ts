@@ -32,15 +32,20 @@ import {
 import { badRequest, forbidden, getCurrentUserId, invalidJwt, notFound } from './common';
 import {
   availabilitySchema,
+  badRequestSchema,
+  blockSchema,
   chapterRecordSchema,
+  conflictSchema,
   courseSchema,
   courseQuestionSchema,
   dashboardOrganizationSchema,
   dashboardCourseSummarySchema,
-  errorSchema,
+  forbiddenSchema,
   lessonRecordSchema,
+  notFoundSchema,
   organizationSchema,
-  blockSchema,
+  serverErrorSchema,
+  unauthorizedSchema,
 } from './schemas';
 
 function buildDashboardCourseTree(db: any, courseId: number) {
@@ -87,7 +92,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
     return listOrganizationsByMemberRoles(db, userId);
   }, {
     detail: { tags: ['dashboard'], summary: 'List my organizations', description: 'Returns organizations owned or managed by the authenticated dashboard user.' },
-    response: { 200: t.Array(dashboardOrganizationSchema), 401: errorSchema },
+    response: { 200: t.Array(dashboardOrganizationSchema), 401: unauthorizedSchema },
   });
 
   app.post('/dashboard/organizations', async ({ body, headers, status }: any) => {
@@ -109,7 +114,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Create organization', description: 'Creates a new organization owned by the authenticated dashboard user.' },
     body: t.Object({ slug: t.Optional(t.String()), name: t.String(), image: t.String(), description: t.String(), visibility: t.Optional(t.Union([t.Literal('public'), t.Literal('private')])) }),
-    response: { 200: organizationSchema, 401: errorSchema, 409: errorSchema },
+    response: { 200: organizationSchema, 401: unauthorizedSchema, 409: conflictSchema },
   });
 
   app.get('/dashboard/organizations/:organizationSlug/courses/slug-availability/:slug', ({ params, status }: any) => {
@@ -122,7 +127,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
     return { available: getCourseSlugAvailability(db, organization.slug, params.slug) };
   }, {
     detail: { tags: ['dashboard'], summary: 'Check course slug availability', description: 'Returns whether a course slug can be used inside the selected dashboard organization.' },
-    response: { 200: availabilitySchema, 404: errorSchema },
+    response: { 200: availabilitySchema, 404: notFoundSchema },
   });
 
   app.get('/dashboard/organizations/:organizationSlug/courses', async ({ params, headers, status }: any) => {
@@ -139,7 +144,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
     return listCoursesByOrganizationId(db, organization.id);
   }, {
     detail: { tags: ['dashboard'], summary: 'List dashboard courses', description: 'Returns all courses inside an organization for admins and owners.' },
-    response: { 200: t.Array(courseSchema), 401: errorSchema, 403: errorSchema, 404: errorSchema },
+    response: { 200: t.Array(courseSchema), 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
   });
 
   app.post('/dashboard/organizations/:organizationSlug/courses', async ({ params, body, headers, status }: any) => {
@@ -171,7 +176,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Create course', description: 'Creates a draft course inside an organization for dashboard admins and owners.' },
     body: t.Object({ slug: t.Optional(t.String()), name: t.String(), cover: t.String(), description: t.String(), status: t.Optional(t.Literal('draft')) }),
-    response: { 200: courseSchema, 400: errorSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema },
+    response: { 200: courseSchema, 400: badRequestSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 409: conflictSchema },
   });
 
   app.get('/dashboard/organizations/:organizationSlug/courses/:courseSlug', async ({ params, headers, status }: any) => {
@@ -191,7 +196,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
     };
   }, {
     detail: { tags: ['dashboard'], summary: 'Get dashboard course tree', description: 'Returns the editable course tree for admins and owners.' },
-    response: { 200: dashboardCourseSummarySchema, 401: errorSchema, 403: errorSchema, 404: errorSchema },
+    response: { 200: dashboardCourseSummarySchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
   });
 
   app.patch('/dashboard/organizations/:organizationSlug/courses/:courseSlug', async ({ params, body, headers, status }: any) => {
@@ -218,7 +223,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Update course', description: 'Updates draft course metadata for dashboard admins and owners.' },
     body: t.Object({ slug: t.Optional(t.String()), name: t.Optional(t.String()), cover: t.Optional(t.String()), description: t.Optional(t.String()) }),
-    response: { 200: courseSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 409: errorSchema, 500: errorSchema },
+    response: { 200: courseSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 409: conflictSchema, 500: serverErrorSchema },
   });
 
   app.post('/dashboard/organizations/:organizationSlug/courses/:courseSlug/publish', async ({ params, headers, status }: any) => {
@@ -240,7 +245,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
     return publishedCourse;
   }, {
     detail: { tags: ['dashboard'], summary: 'Publish course', description: 'Marks a draft course as published for dashboard admins and owners.' },
-    response: { 200: courseSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: courseSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.post('/dashboard/organizations/:organizationSlug/courses/:courseSlug/chapters', async ({ params, body, headers, status }: any) => {
@@ -259,7 +264,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Create chapter', description: 'Adds a chapter to a draft course.' },
     body: t.Object({ name: t.String() }),
-    response: { 200: chapterRecordSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: chapterRecordSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.patch('/dashboard/organizations/:organizationSlug/courses/:courseSlug/chapters/:chapterId', async ({ params, body, headers, status }: any) => {
@@ -284,7 +289,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Update chapter', description: 'Renames a chapter in a draft course.' },
     body: t.Object({ name: t.Optional(t.String()) }),
-    response: { 200: chapterRecordSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: chapterRecordSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.post('/dashboard/organizations/:organizationSlug/courses/:courseSlug/chapters/:chapterId/lessons', async ({ params, body, headers, status }: any) => {
@@ -309,7 +314,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Create lesson', description: 'Adds a lesson to a chapter in a draft course.' },
     body: t.Object({ name: t.String() }),
-    response: { 200: lessonRecordSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: lessonRecordSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.patch('/dashboard/organizations/:organizationSlug/courses/:courseSlug/lessons/:lessonId', async ({ params, body, headers, status }: any) => {
@@ -339,7 +344,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Update lesson', description: 'Renames a lesson in a draft course.' },
     body: t.Object({ name: t.Optional(t.String()) }),
-    response: { 200: lessonRecordSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: lessonRecordSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.post('/dashboard/organizations/:organizationSlug/courses/:courseSlug/lessons/:lessonId/blocks', async ({ params, body, headers, status }: any) => {
@@ -369,7 +374,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Create block', description: 'Adds a learning block to a lesson in a draft course.' },
     body: t.Object({ content: t.String(), questionId: t.Number() }),
-    response: { 200: blockSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: blockSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.patch('/dashboard/organizations/:organizationSlug/courses/:courseSlug/blocks/:blockId', async ({ params, body, headers, status }: any) => {
@@ -394,7 +399,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
   }, {
     detail: { tags: ['dashboard'], summary: 'Update block', description: 'Updates block content or question binding in a draft course.' },
     body: t.Object({ content: t.Optional(t.String()), questionId: t.Optional(t.Number()) }),
-    response: { 200: blockSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: blockSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.post('/dashboard/organizations/:organizationSlug/courses/:courseSlug/questions', async ({ params, body, headers, status }: any) => {
@@ -427,7 +432,7 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
       difficulty: t.Union([t.Literal('easy'), t.Literal('medium'), t.Literal('hard')]),
       shuffleOptions: t.Optional(t.Boolean()),
     }),
-    response: { 200: courseQuestionSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: courseQuestionSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 
   app.patch('/dashboard/organizations/:organizationSlug/courses/:courseSlug/questions/:questionId', async ({ params, body, headers, status }: any) => {
@@ -458,6 +463,6 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
       difficulty: t.Optional(t.Union([t.Literal('easy'), t.Literal('medium'), t.Literal('hard')])),
       shuffleOptions: t.Optional(t.Boolean()),
     }),
-    response: { 200: courseQuestionSchema, 401: errorSchema, 403: errorSchema, 404: errorSchema, 500: errorSchema },
+    response: { 200: courseQuestionSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
   });
 }

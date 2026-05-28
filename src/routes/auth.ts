@@ -1,7 +1,7 @@
 import { t } from 'elysia';
 import { signJwt } from '../jwt';
 import { getOrCreateUser, getUserById } from '../db';
-import { authLoginResponseSchema, errorSchema, userSchema } from './schemas';
+import { authLoginResponseSchema, unauthorizedSchema, userSchema } from './schemas';
 import { getCurrentUserId, invalidJwt } from './common';
 
 const sevenDays = 7 * 24 * 60 * 60;
@@ -42,7 +42,7 @@ export function authRoutes(app: any, options: { db: any; jwtSecret: string; tele
       body: t.Object({ idToken: t.String() }, { description: 'Telegram ID token obtained from the client sign-in flow.' }),
       response: {
         200: authLoginResponseSchema,
-        401: errorSchema,
+        401: unauthorizedSchema,
       },
     }
   );
@@ -62,7 +62,7 @@ export function authRoutes(app: any, options: { db: any; jwtSecret: string; tele
     return { id: user.id, name: user.name, picture: user.picture };
   }, {
     detail: { summary: 'Get current user', description: 'Returns the authenticated user profile from the bearer token. Returns 401 when the token is missing or invalid.' },
-    response: { 200: userSchema, 401: errorSchema },
+    response: { 200: userSchema, 401: unauthorizedSchema },
   });
 }
 

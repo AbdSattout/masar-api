@@ -1,6 +1,16 @@
 import { t } from 'elysia';
 
-export const errorSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'Error response returned when a request fails.' });
+export const unauthorizedSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'Authentication failed. The JWT token is missing, expired, or invalid.' });
+
+export const forbiddenSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'Access denied. The user does not have the required permissions for this action.' });
+
+export const notFoundSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'The requested resource was not found.' });
+
+export const badRequestSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'The request was malformed or contains invalid parameters.' });
+
+export const conflictSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'A conflict occurred, typically because a resource with the given identifier already exists.' });
+
+export const serverErrorSchema = t.Object({ status: t.Number(), error: t.String() }, { description: 'An unexpected internal error occurred.' });
 
 export const userSchema = t.Object({ id: t.Number(), name: t.String(), picture: t.String() }, { description: 'Public user profile returned by auth and profile endpoints.' });
 
