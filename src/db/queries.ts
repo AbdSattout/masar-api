@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { dirname, join } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, unlinkSync } from 'node:fs';
 import {
   mapOrganization,
   mapCourse,
@@ -12,6 +12,8 @@ import {
   mapBlock,
   mapProgress,
   mapXpEvent,
+  mapFile,
+  mapMediaFile,
 } from './mappers';
 import { normalizeSlug, now } from './utils';
 import type {
@@ -28,6 +30,8 @@ import type {
   Block,
   QuestionDifficulty,
   XpEventType,
+  MediaFileType,
+  MediaFile,
 } from './types';
 
 const schemaSql = `
@@ -42,7 +46,7 @@ CREATE TABLE IF NOT EXISTS organizations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
-  image TEXT NOT NULL,
+  image INTEGER NOT NULL REFERENCES media_files(id),
   description TEXT NOT NULL,
   visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
   created_at INTEGER NOT NULL,
@@ -139,6 +143,23 @@ CREATE TABLE IF NOT EXISTS xp_events (
   amount INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS media_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  file_type TEXT NOT NULL CHECK (file_type IN ('image', 'video', 'document')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS course_media_files (
+  id INTEGER PRIMARY KEY REFERENCES media_files(id) ON DELETE CASCADE,
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  caption TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_course_media_files_course_id ON course_media_files(course_id);
 `;
 
 export function initializeSchema(db: Database) {
@@ -208,6 +229,8 @@ export function clearDatabase(db: Database) {
   db.prepare('DELETE FROM organization_members').run();
   db.prepare('DELETE FROM courses').run();
   db.prepare('DELETE FROM organizations').run();
+  db.prepare('DELETE FROM course_media_files').run();
+  db.prepare('DELETE FROM media_files').run();
   db.prepare('DELETE FROM users').run();
 
   try {
@@ -266,7 +289,7 @@ export function isOrganizationSlugAvailable(db: Database, slug: string) {
   return !getOrganizationBySlug(db, slug);
 }
 
-export function createOrganization(db: Database, input: { ownerId: number; slug?: string; name: string; image: string; description: string; visibility?: OrganizationVisibility; }) {
+export function createOrganization(db: Database, input: { ownerId: number; slug?: string; name: string; image: number; description: string; visibility?: OrganizationVisibility; }) {
   const slug = normalizeSlug(input.slug ?? input.name);
 
   if (!isOrganizationSlugAvailable(db, slug)) throw new Error('Organization slug is taken');
@@ -649,4 +672,87 @@ export function getCourseSlugAvailability(db: Database, organizationSlug: string
   return isCourseSlugAvailableForOrganizationSlug(db, organizationSlug, courseSlug);
 }
 
-export { mapOrganization, mapCourse, mapQuestion, mapBlock, mapProgress, mapXpEvent };
+// ── Media Files ────────────────────────────────────────────────────────────────
+
+export function createFile(db: Database, input: { fileType: MediaFileType }) {
+  const timestamp = now();
+  const result = db.prepare('INSERT INTO media_files (file_type, created_at, updated_at) VALUES (?, ?, ?)')
+    .run(input.fileType, timestamp, timestamp);
+
+  const row = db.prepare('SELECT id, file_type, created_at, updated_at FROM media_files WHERE id = ?').get(Number(result.lastInsertRowid));
+  return row ? mapFile(row) : undefined;
+}
+
+export function createMediaFile(db: Database, input: { courseId: number; fileType: MediaFileType; caption?: string }) {
+  if (!Number.isInteger(input.courseId)) {
+    throw new Error('Course id is required for course media files');
+  }
+
+  const file = createFile(db, { fileType: input.fileType });
+  if (!file) return undefined;
+
+  const timestamp = now();
+  db.prepare('INSERT INTO course_media_files (id, course_id, caption, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+    .run(file.id, input.courseId, input.caption ?? '', timestamp, timestamp);
+
+  return getCourseMediaFileById(db, file.id);
+}
+
+export function updateMediaFile(db: Database, mediaId: number, input: { caption?: string; fileType?: MediaFileType }) {
+  const existing = getCourseMediaFileById(db, mediaId);
+  if (!existing) throw new Error('Media file not found');
+
+  const timestamp = now();
+  db.prepare('UPDATE media_files SET file_type = ?, updated_at = ? WHERE id = ?')
+    .run(input.fileType ?? existing.fileType, timestamp, mediaId);
+  db.prepare('UPDATE course_media_files SET caption = ?, updated_at = ? WHERE id = ?')
+    .run(input.caption ?? existing.caption, timestamp, mediaId);
+
+  return getCourseMediaFileById(db, mediaId);
+}
+
+export function getMediaFileById(db: Database, id: number) {
+  const row = db.prepare('SELECT id, file_type, created_at, updated_at FROM media_files WHERE id = ?').get(id);
+  return row ? mapFile(row) : undefined;
+}
+
+export function getCourseMediaFileById(db: Database, id: number) {
+  const row = db.prepare(
+    `SELECT course_media_files.id, course_media_files.course_id, media_files.file_type, course_media_files.caption, course_media_files.created_at, course_media_files.updated_at
+     FROM course_media_files
+     JOIN media_files ON media_files.id = course_media_files.id
+     WHERE course_media_files.id = ?`
+  ).get(id);
+  return row ? mapMediaFile(row) : undefined;
+}
+
+export function listMediaFilesByCourseId(db: Database, courseId: number) {
+  return db.prepare(
+    `SELECT course_media_files.id, course_media_files.course_id, media_files.file_type, course_media_files.caption, course_media_files.created_at, course_media_files.updated_at
+     FROM course_media_files
+     JOIN media_files ON media_files.id = course_media_files.id
+     WHERE course_media_files.course_id = ?
+     ORDER BY course_media_files.created_at, course_media_files.id`
+  ).all(courseId).map(mapMediaFile);
+}
+
+export function deleteMediaFile(db: Database, mediaId: number) {
+  const existing = getCourseMediaFileById(db, mediaId);
+  if (!existing) throw new Error('Media file not found');
+
+  db.prepare('DELETE FROM course_media_files WHERE id = ?').run(mediaId);
+
+  const stillReferenced = db.prepare('SELECT 1 FROM organizations WHERE image = ? LIMIT 1').get(mediaId);
+  if (!stillReferenced) {
+    db.prepare('DELETE FROM media_files WHERE id = ?').run(mediaId);
+    try {
+      unlinkSync(join('data', 'uploads', String(mediaId)));
+    } catch {
+      // no-op
+    }
+  }
+
+  return existing;
+}
+
+export { mapOrganization, mapCourse, mapQuestion, mapBlock, mapProgress, mapXpEvent, mapMediaFile };

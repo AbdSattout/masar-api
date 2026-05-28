@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS organizations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
-  image TEXT NOT NULL,
+  image INTEGER NOT NULL REFERENCES media_files(id),
   description TEXT NOT NULL,
   visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
   created_at INTEGER NOT NULL,
@@ -107,3 +107,14 @@ CREATE TABLE IF NOT EXISTS xp_events (
   amount INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS media_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  course_id INTEGER REFERENCES courses(id) ON DELETE CASCADE,
+  file_type TEXT NOT NULL CHECK (file_type IN ('image', 'video', 'document')),
+  caption TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_files_course_id ON media_files(course_id);

@@ -10,12 +10,20 @@ export type OrganizationRole = 'owner' | 'admin' | 'student';
 export type CourseStatus = 'draft' | 'published';
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
 export type XpEventType = 'block_solved' | 'course_completed';
+export type MediaFileType = 'image' | 'video' | 'document';
+
+export type FileRecord = {
+  id: number;
+  fileType: MediaFileType;
+  createdAt: number;
+  updatedAt: number;
+};
 
 export type Organization = {
   id: number;
   slug: string;
   name: string;
-  image: string;
+  image: number;
   description: string;
   visibility: OrganizationVisibility;
   createdAt: number;
@@ -107,6 +115,15 @@ export type XpEvent = {
   referenceId: number;
   amount: number;
   createdAt: number;
+};
+
+export type MediaFile = {
+  id: number;
+  courseId: number;
+  fileType: MediaFileType;
+  caption: string;
+  createdAt: number;
+  updatedAt: number;
 };
 
 export type TelegramClaims = {

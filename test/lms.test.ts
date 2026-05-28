@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createApp } from '../src/app';
 import {
   clearDatabase,
   createBlock,
   createChapter,
   createCourse,
+  createFile,
+  createMediaFile,
   createOrganization,
   createProgressAttempt,
   createQuestion,
@@ -46,8 +50,15 @@ const app = createApp({
   verifyTelegramToken,
 });
 
+function createOrgImage() {
+  const mf = createFile(db, { fileType: 'image' });
+  if (!mf) throw new Error('Failed to create org image');
+  return mf;
+}
+
 afterEach(() => {
   clearDatabase(db);
+  rmSync(join('data', 'uploads'), { recursive: true, force: true });
 });
 
 async function login(idToken: string) {
@@ -75,7 +86,7 @@ describe('lms routes', () => {
       ownerId: owner!.id,
       slug: 'masar-org',
       name: 'Masar Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -107,6 +118,34 @@ describe('lms routes', () => {
     expect(mobileOrgResponse.status).toBe(200);
   });
 
+  it('creates organizations from uploaded images', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const token = await login('owner-token');
+    const form = new FormData();
+    form.set('name', 'Upload Org');
+    form.set('description', 'Org');
+    form.set('image', new File(['image-bytes'], 'org.png', { type: 'image/png' }));
+
+    const response = await app.handle(
+      new Request('http://localhost/dashboard/organizations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const data = await response.json() as any;
+    expect(data.image).toBeGreaterThan(0);
+    expect(db.prepare('SELECT id FROM media_files WHERE id = ?').get(data.image)).not.toBeNull();
+    expect(db.prepare('SELECT id FROM organizations WHERE slug = ?').get(data.slug)).not.toBeNull();
+  });
+
   it('shows enrolled and available courses in the mobile home feed', async () => {
     createUser(db, {
       telegramId: 'telegram-owner',
@@ -123,7 +162,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'home-org',
       name: 'Home Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -171,7 +210,7 @@ describe('lms routes', () => {
       ownerId: owner!.id,
       slug: 'private-org',
       name: 'Private Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Private',
       visibility: 'private',
     });
@@ -206,7 +245,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'edit-org',
       name: 'Edit Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -265,7 +304,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'study-org',
       name: 'Study Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -336,7 +375,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'progress-org',
       name: 'Progress Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -420,7 +459,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'attempt-org',
       name: 'Attempt Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -498,7 +537,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'resume-org',
       name: 'Resume Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -547,7 +586,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'detail-org',
       name: 'Detail Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -604,7 +643,7 @@ describe('lms routes', () => {
       ownerId: 1,
       slug: 'answer-org',
       name: 'Answer Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -672,7 +711,7 @@ describe('lms routes', () => {
       ownerId: owner!.id,
       slug: 'attempt-org',
       name: 'Attempt Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -720,7 +759,7 @@ describe('lms routes', () => {
       ownerId: owner!.id,
       slug: 'xp-org',
       name: 'XP Org',
-      image: 'https://example.com/org.png',
+      image: createOrgImage().id,
       description: 'Org',
     });
 
@@ -771,5 +810,274 @@ describe('lms routes', () => {
       { type: 'block_solved', reference_id: block2.id, amount: 1 },
       { type: 'course_completed', reference_id: course.id, amount: 10 },
     ]);
+  });
+
+  // ── Media Library ──────────────────────────────────────────────────────────────
+
+  it('lets admins create and list media files for draft courses', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'media-org',
+      name: 'Media Org',
+      image: createOrgImage().id,
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'media-course',
+      name: 'Media Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const mediaFile = createMediaFile(db, {
+      courseId: course.id,
+      fileType: 'image',
+      caption: 'Test image',
+    });
+
+    expect(mediaFile).toBeDefined();
+    expect(mediaFile!.caption).toBe('Test image');
+    expect(mediaFile!.fileType).toBe('image');
+    expect(mediaFile!.id).toBeGreaterThan(0);
+
+    const files = db.prepare('SELECT id, course_id, caption, created_at, updated_at FROM course_media_files WHERE course_id = ?').all(course.id);
+    expect(files).toHaveLength(1);
+
+    const token = await login('owner-token');
+
+    const listResponse = await app.handle(
+      new Request('http://localhost/dashboard/organizations/media-org/courses/media-course/media', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    );
+
+    expect(listResponse.status).toBe(200);
+    const data = await listResponse.json() as any;
+    expect(data).toHaveLength(1);
+    expect(data[0].id).toBe(mediaFile!.id);
+    expect(data[0].caption).toBe('Test image');
+  });
+
+  it('serves media file via GET /media/:id', async () => {
+    mkdirSync(join('data', 'uploads'), { recursive: true });
+
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'serve-org',
+      name: 'Serve Org',
+      image: createOrgImage().id,
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'serve-course',
+      name: 'Serve Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const mediaFile = createMediaFile(db, {
+      courseId: course.id,
+      fileType: 'image',
+      caption: 'Serve test',
+    });
+
+    writeFileSync(join('data', 'uploads', String(mediaFile!.id)), 'fake-image-content');
+
+    const response = await app.handle(
+      new Request(`http://localhost/media/${mediaFile!.id}`)
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('fake-image-content');
+    expect(response.headers.get('Content-Type')).toBe('image/webp');
+  });
+
+  it('redirects to org image via GET /media/organizations/:slug/image', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const orgImage = createOrgImage();
+
+    createOrganization(db, {
+      ownerId: 1,
+      slug: 'org-img',
+      name: 'Org Image Test',
+      image: orgImage.id,
+      description: 'Org',
+    });
+
+    const response = await app.handle(
+      new Request('http://localhost/media/organizations/org-img/image')
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe(`/media/${orgImage.id}`);
+  });
+
+  it('updates media file caption and file type', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'update-media-org',
+      name: 'Update Media Org',
+      image: createOrgImage().id,
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'update-media-course',
+      name: 'Update Media Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const mediaFile = createMediaFile(db, {
+      courseId: course.id,
+      fileType: 'image',
+      caption: 'Original caption',
+    });
+
+    const token = await login('owner-token');
+
+    const patchResponse = await app.handle(
+      new Request('http://localhost/dashboard/organizations/update-media-org/courses/update-media-course/media/' + mediaFile!.id, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ caption: 'Updated caption', fileType: 'document' }),
+      })
+    );
+
+    expect(patchResponse.status).toBe(200);
+    const data = await patchResponse.json() as any;
+    expect(data.caption).toBe('Updated caption');
+    expect(data.fileType).toBe('document');
+  });
+
+  it('deletes course media files without changing their ids', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'delete-media-org',
+      name: 'Delete Media Org',
+      image: createOrgImage().id,
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'delete-media-course',
+      name: 'Delete Media Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    const mediaFile = createMediaFile(db, {
+      courseId: course.id,
+      fileType: 'image',
+      caption: 'Delete me',
+    });
+
+    const token = await login('owner-token');
+
+    const deleteResponse = await app.handle(
+      new Request(`http://localhost/dashboard/organizations/delete-media-org/courses/delete-media-course/media/${mediaFile!.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    );
+
+    expect(deleteResponse.status).toBe(200);
+    expect(await deleteResponse.json()).toEqual({ deleted: true });
+    expect(db.prepare('SELECT id FROM course_media_files WHERE id = ?').get(mediaFile!.id)).toBeNull();
+    expect(db.prepare('SELECT id FROM media_files WHERE id = ?').get(mediaFile!.id)).toBeNull();
+  });
+
+  it('returns 404 for non-existent media file', async () => {
+    const response = await app.handle(
+      new Request('http://localhost/media/999999')
+    );
+
+    expect(response.status).toBe(404);
+  });
+
+  it('returns 404 for non-existent org image redirect', async () => {
+    const response = await app.handle(
+      new Request('http://localhost/media/organizations/non-existent-org/image')
+    );
+
+    expect(response.status).toBe(404);
+  });
+
+  it('blocks non-admins from listing course media', async () => {
+    createUser(db, {
+      telegramId: 'telegram-owner',
+      name: 'Owner User',
+      picture: 'https://example.com/owner.png',
+    });
+
+    const org = createOrganization(db, {
+      ownerId: 1,
+      slug: 'block-media-org',
+      name: 'Block Media Org',
+      image: createOrgImage().id,
+      description: 'Org',
+    });
+
+    const course = createCourse(db, {
+      organizationId: org.id,
+      slug: 'block-media-course',
+      name: 'Block Media Course',
+      cover: 'https://example.com/course.png',
+      description: 'Course',
+    });
+
+    createMediaFile(db, {
+      courseId: course.id,
+      fileType: 'image',
+      caption: 'Hidden',
+    });
+
+    const token = await login('student-token');
+
+    const listResponse = await app.handle(
+      new Request('http://localhost/dashboard/organizations/block-media-org/courses/block-media-course/media', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    );
+
+    expect(listResponse.status).toBe(403);
   });
 });

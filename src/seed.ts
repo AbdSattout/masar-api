@@ -1,8 +1,12 @@
+import { copyFileSync, mkdirSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   clearDatabase,
   createBlock,
   createChapter,
   createCourse,
+  createFile,
+  createMediaFile,
   createOrganization,
   createProgressAttempt,
   createQuestion,
@@ -14,6 +18,7 @@ import {
   ensureOrganizationMember,
 } from './db';
 
+try { unlinkSync(join('data', 'database.sqlite')); } catch { /* might not exist */ }
 const db = openDatabase();
 
 clearDatabase(db);
@@ -50,13 +55,27 @@ createUser(db, {
   picture: 'https://example.com/seed-unenrolled.png',
 });
 
+// ── Org Image Files ───────────────────────────────────────────────────────────
+
+mkdirSync(join('data', 'uploads'), { recursive: true });
+mkdirSync(join('data', 'seeds'), { recursive: true });
+
+const masarOrgImage = createFile(db, { fileType: 'image' })!;
+copyFileSync(join('data', 'seeds', 'seed-image.webp'), join('data', 'uploads', String(masarOrgImage.id)));
+
+const codeSchoolImage = createFile(db, { fileType: 'image' })!;
+copyFileSync(join('data', 'seeds', 'seed-image.webp'), join('data', 'uploads', String(codeSchoolImage.id)));
+
+const privateLabImage = createFile(db, { fileType: 'image' })!;
+copyFileSync(join('data', 'seeds', 'seed-image.webp'), join('data', 'uploads', String(privateLabImage.id)));
+
 // ── Organizations ──────────────────────────────────────────────────────────────
 
 const masarAcademy = createOrganization(db, {
   ownerId: owner.id,
   slug: 'masar-academy',
   name: 'أكاديمية مسار',
-  image: 'https://example.com/masar-academy.png',
+  image: masarOrgImage.id,
   description: 'أكاديمية مسار – منصة تعليمية عربية تفاعلية تهدف لنشر المعرفة التقنية',
   visibility: 'public',
 });
@@ -67,7 +86,7 @@ const codeSchool = createOrganization(db, {
   ownerId: owner.id,
   slug: 'code-school',
   name: 'مدرسة البرمجة',
-  image: 'https://example.com/code-school.png',
+  image: codeSchoolImage.id,
   description: 'مدرسة متخصصة في تعليم البرمجة للمبتدئين والمحترفين',
   visibility: 'public',
 });
@@ -78,7 +97,7 @@ const privateAcademy = createOrganization(db, {
   ownerId: admin.id,
   slug: 'private-lab',
   name: 'معمل خاص للتجارب',
-  image: 'https://example.com/private-lab.png',
+  image: privateLabImage.id,
   description: 'منظمة خاصة لاختبار المحتوى قبل النشر',
   visibility: 'private',
 });
@@ -231,6 +250,29 @@ createBlock(db, { lessonId: dsL3.id, content: '## الأكوام (Stacks)\n\n- *
 
 publishCourse(db, dsCourse.id);
 
+// ── Course Media Files ─────────────────────────────────────────────────────────
+
+const seedImg = createMediaFile(db, {
+  courseId: introCourse.id,
+  fileType: 'image',
+  caption: 'صورة غلاف دورة مقدمة إلى مسار',
+})!;
+copyFileSync(join('data', 'seeds', 'seed-image.webp'), join('data', 'uploads', String(seedImg.id)));
+
+const seedLogo = createMediaFile(db, {
+  courseId: introCourse.id,
+  fileType: 'image',
+  caption: 'شعار مسار',
+})!;
+copyFileSync(join('data', 'seeds', 'seed-image.webp'), join('data', 'uploads', String(seedLogo.id)));
+
+const seedJs = createMediaFile(db, {
+  courseId: jsCourse.id,
+  fileType: 'image',
+  caption: 'صورة غلاف دورة أساسيات JavaScript',
+})!;
+copyFileSync(join('data', 'seeds', 'seed-image.webp'), join('data', 'uploads', String(seedJs.id)));
+
 // ── Enrollments ────────────────────────────────────────────────────────────────
 
 enrollInCourse(db, introCourse.id, student.id);
@@ -309,5 +351,6 @@ console.log(`  Chapters: 9`);
 console.log(`  Lessons: 16`);
 console.log(`  Blocks: 20`);
 console.log(`  Questions: 20`);
+console.log(`  Media files: 6`);
 console.log(`  Enrollments: 5`);
 console.log(`  Progress attempts: 14`);

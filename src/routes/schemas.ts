@@ -18,11 +18,19 @@ export const authLoginResponseSchema = t.Object({ token: t.String(), user: userS
 
 export const availabilitySchema = t.Object({ available: t.Boolean() }, { description: 'Whether the requested slug is currently available.' });
 
+export const organizationCreateSchema = t.Object({
+  slug: t.Optional(t.String()),
+  name: t.String(),
+  image: t.File(),
+  description: t.String(),
+  visibility: t.Optional(t.Union([t.Literal('public'), t.Literal('private')])),
+}, { description: 'Organization creation payload with an uploaded image file.' });
+
 export const organizationSchema = t.Object({
   id: t.Number(),
   slug: t.String(),
   name: t.String(),
-  image: t.String(),
+  image: t.Number(),
   description: t.String(),
   visibility: t.Union([t.Literal('public'), t.Literal('private')]),
   createdAt: t.Number(),
@@ -276,3 +284,19 @@ export const answerSubmissionSchema = t.Object({
   correct: t.Boolean(),
   progress: t.Union([progressSchema, t.Null()]),
 }, { description: 'Result of submitting an answer for a learning block.' });
+
+export const mediaFileSchema = t.Object({
+  id: t.Number(),
+  courseId: t.Number(),
+  fileType: t.Union([t.Literal('image'), t.Literal('video'), t.Literal('document')]),
+  caption: t.String(),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'A file in the course media library.' });
+
+export const fileSchema = t.Object({
+  id: t.Number(),
+  fileType: t.Union([t.Literal('image'), t.Literal('video'), t.Literal('document')]),
+  createdAt: t.Number(),
+  updatedAt: t.Number(),
+}, { description: 'A shared file record used by organizations and course libraries.' });

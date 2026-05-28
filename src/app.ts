@@ -5,6 +5,7 @@ import { verifyTelegramIdToken } from './telegram';
 import { authRoutes } from './routes/auth';
 import { dashboardRoutes } from './routes/dashboard';
 import { mobileRoutes } from './routes/mobile';
+import { mediaRoutes } from './routes/media';
 import { initializeSchema, openDatabase, clearDatabase, type User } from './db';
 
 type CreateAppOptions = {
@@ -67,6 +68,7 @@ const authLoginResponseSchema = t.Object({
   authRoutes(app, { db, jwtSecret, telegramClientId, verifyToken });
   dashboardRoutes(app, { db, jwtSecret });
   mobileRoutes(app, { db, jwtSecret });
+  mediaRoutes(app, { db });
 
   return app;
 }

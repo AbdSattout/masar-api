@@ -9,8 +9,19 @@ import type {
   Block,
   Progress,
   XpEvent,
+  FileRecord,
+  MediaFile,
 } from './types';
 import { parseBoolean, parseOptions } from './utils';
+
+export function mapFile(row: any): FileRecord {
+  return {
+    id: row.id,
+    fileType: row.file_type,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
 export function mapOrganization(row: any): Organization {
   return {
@@ -127,5 +138,16 @@ export function mapXpEvent(row: any): XpEvent {
     referenceId: row.reference_id,
     amount: row.amount,
     createdAt: row.created_at,
+  };
+}
+
+export function mapMediaFile(row: any): MediaFile {
+  return {
+    id: row.id,
+    courseId: row.course_id,
+    fileType: row.file_type,
+    caption: row.caption,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }

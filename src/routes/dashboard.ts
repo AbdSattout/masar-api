@@ -4,6 +4,8 @@ import {
   createBlock,
   createChapter,
   createCourse,
+  createFile,
+  createMediaFile,
   createOrganization,
   createQuestion,
   createLesson,
@@ -12,6 +14,7 @@ import {
   getCourseByOrganizationSlugAndSlug,
   getCourseById,
   getCourseSlugAvailability,
+  getCourseMediaFileById,
   getOrganizationBySlug,
   getOrganizationSlugAvailability,
   getLessonById,
@@ -20,6 +23,7 @@ import {
   listCoursesByOrganizationId,
   listChaptersByCourseId,
   listLessonsByChapterId,
+  listMediaFilesByCourseId,
   listOrganizationsByMemberRoles,
   listQuestionsByCourseId,
   publishCourse,
@@ -27,9 +31,12 @@ import {
   updateChapter,
   updateCourse,
   updateLesson,
+  deleteMediaFile,
+  updateMediaFile,
   updateQuestion,
 } from '../db';
 import { badRequest, forbidden, getCurrentUserId, invalidJwt, notFound } from './common';
+import { join } from 'node:path';
 import {
   availabilitySchema,
   badRequestSchema,
@@ -42,11 +49,14 @@ import {
   dashboardCourseSummarySchema,
   forbiddenSchema,
   lessonRecordSchema,
+  mediaFileSchema,
   notFoundSchema,
+  organizationCreateSchema,
   organizationSchema,
   serverErrorSchema,
   unauthorizedSchema,
 } from './schemas';
+import { mkdirSync, unlinkSync } from 'node:fs';
 
 function buildDashboardCourseTree(db: any, courseId: number) {
   const chapters = listChaptersByCourseId(db, courseId).map((chapter) => ({
@@ -99,22 +109,43 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
     const userId = await requireDashboardUser(jwtSecret, headers, status);
     if (typeof userId !== 'number') return userId;
 
+    const image = createFile(db, { fileType: 'image' });
+    if (!image) return status(500, { status: 500, error: 'Failed to create image file' });
+
+    if (!body.image?.type?.startsWith('image/')) {
+      try { db.prepare('DELETE FROM media_files WHERE id = ?').run(image.id); } catch { /* no-op */ }
+      return status(400, badRequest('Invalid image file'));
+    }
+
+    mkdirSync(join('data', 'uploads'), { recursive: true });
+    const imagePath = join('data', 'uploads', String(image.id));
+
     try {
+      await Bun.write(imagePath, body.image);
+
       return createOrganization(db, {
         ownerId: userId,
         slug: body.slug,
         name: body.name,
-        image: body.image,
+        image: image.id,
         description: body.description,
         visibility: body.visibility,
       });
     } catch (error) {
-      return status(409, { status: 409, error: (error as Error).message });
+      try { unlinkSync(imagePath); } catch { /* no-op */ }
+      try { db.prepare('DELETE FROM media_files WHERE id = ?').run(image.id); } catch { /* no-op */ }
+
+      const message = (error as Error).message;
+      if (message === 'Organization slug is taken') {
+        return status(409, { status: 409, error: message });
+      }
+
+      return status(500, { status: 500, error: message });
     }
   }, {
-    detail: { tags: ['dashboard'], summary: 'Create organization', description: 'Creates a new organization owned by the authenticated dashboard user.' },
-    body: t.Object({ slug: t.Optional(t.String()), name: t.String(), image: t.String(), description: t.String(), visibility: t.Optional(t.Union([t.Literal('public'), t.Literal('private')])) }),
-    response: { 200: organizationSchema, 401: unauthorizedSchema, 409: conflictSchema },
+    detail: { tags: ['dashboard'], summary: 'Create organization', description: 'Creates a new organization owned by the authenticated dashboard user and stores the uploaded image in the shared file registry.' },
+    body: organizationCreateSchema,
+    response: { 200: organizationSchema, 401: unauthorizedSchema, 409: conflictSchema, 500: serverErrorSchema },
   });
 
   app.get('/dashboard/organizations/:organizationSlug/courses/slug-availability/:slug', ({ params, status }: any) => {
@@ -464,5 +495,121 @@ export function dashboardRoutes(app: any, options: { db: any; jwtSecret: string 
       shuffleOptions: t.Optional(t.Boolean()),
     }),
     response: { 200: courseQuestionSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
+  });
+
+  // ── Media Library ──────────────────────────────────────────────────────────────
+
+  app.get('/dashboard/organizations/:organizationSlug/courses/:courseSlug/media', async ({ params, headers, status }: any) => {
+    const userId = await requireDashboardUser(jwtSecret, headers, status);
+    if (typeof userId !== 'number') return userId;
+
+    const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+    if (!course) return status(404, notFound('Course not found'));
+
+    if (!isOrganizationAdminOrOwner(db, course.organizationId, userId)) {
+      return status(403, forbidden('Only admins can view course media'));
+    }
+
+    return listMediaFilesByCourseId(db, course.id);
+  }, {
+    detail: { tags: ['dashboard'], summary: 'List course media', description: 'Returns all media files in the course library.' },
+    response: { 200: t.Array(mediaFileSchema), 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
+  });
+
+  app.post('/dashboard/organizations/:organizationSlug/courses/:courseSlug/media', async ({ params, body, headers, status }: any) => {
+    const userId = await requireDashboardUser(jwtSecret, headers, status);
+    if (typeof userId !== 'number') return userId;
+
+    const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+    if (!course) return status(404, notFound('Course not found'));
+
+    if (!canUserEditCourse(db, course.id, userId)) {
+      return status(403, forbidden('Course can only be edited in draft mode by admins'));
+    }
+
+    const { file, caption, fileType } = body;
+    const effectiveFileType = fileType ?? 'image';
+
+    if (!['image', 'video', 'document'].includes(effectiveFileType)) {
+      return status(400, badRequest('Invalid file type. Must be image, video, or document'));
+    }
+
+    const mediaFile = createMediaFile(db, { courseId: course.id, fileType: effectiveFileType, caption });
+    if (!mediaFile) return status(500, { status: 500, error: 'Failed to create media file' });
+
+    await Bun.write(join('data', 'uploads', String(mediaFile.id)), file);
+
+    return mediaFile;
+  }, {
+    detail: { tags: ['dashboard'], summary: 'Upload media file', description: 'Uploads a file to the course media library.' },
+    body: t.Object({
+      file: t.File({ description: 'The file to upload (image, video, or document).' }),
+      caption: t.Optional(t.String({ description: 'Optional caption for the file.' })),
+      fileType: t.Optional(t.Union([t.Literal('image'), t.Literal('video'), t.Literal('document')], { description: 'File type. Defaults to image.' })),
+    }),
+    response: { 200: mediaFileSchema, 400: badRequestSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
+  });
+
+  app.patch('/dashboard/organizations/:organizationSlug/courses/:courseSlug/media/:mediaId', async ({ params, body, headers, status }: any) => {
+    const userId = await requireDashboardUser(jwtSecret, headers, status);
+    if (typeof userId !== 'number') return userId;
+
+    const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+    if (!course) return status(404, notFound('Course not found'));
+
+    if (!canUserEditCourse(db, course.id, userId)) {
+      return status(403, forbidden('Course can only be edited in draft mode by admins'));
+    }
+
+    const mediaId = Number(params.mediaId);
+    if (!Number.isInteger(mediaId)) {
+      return status(400, badRequest('Invalid media id'));
+    }
+
+    const mediaFile = getCourseMediaFileById(db, mediaId);
+    if (!mediaFile || mediaFile.courseId !== course.id) {
+      return status(404, notFound('Media file not found'));
+    }
+
+    try {
+      const updated = updateMediaFile(db, mediaId, body);
+      return updated ?? status(500, { status: 500, error: 'Failed to update media file' });
+    } catch (error) {
+      return status(404, notFound((error as Error).message));
+    }
+  }, {
+    detail: { tags: ['dashboard'], summary: 'Update media file', description: 'Updates the caption or file type of a media file in the course library.' },
+    body: t.Object({ caption: t.Optional(t.String()), fileType: t.Optional(t.Union([t.Literal('image'), t.Literal('video'), t.Literal('document')])) }),
+    response: { 200: mediaFileSchema, 400: badRequestSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema, 500: serverErrorSchema },
+  });
+
+  app.delete('/dashboard/organizations/:organizationSlug/courses/:courseSlug/media/:mediaId', async ({ params, headers, status }: any) => {
+    const userId = await requireDashboardUser(jwtSecret, headers, status);
+    if (typeof userId !== 'number') return userId;
+
+    const course = getCourseByOrganizationSlugAndSlug(db, params.organizationSlug, params.courseSlug);
+    if (!course) return status(404, notFound('Course not found'));
+
+    if (!canUserEditCourse(db, course.id, userId)) {
+      return status(403, forbidden('Course can only be edited in draft mode by admins'));
+    }
+
+    const mediaId = Number(params.mediaId);
+    if (!Number.isInteger(mediaId)) {
+      return status(400, badRequest('Invalid media id'));
+    }
+
+    const mediaFile = getCourseMediaFileById(db, mediaId);
+    if (!mediaFile || mediaFile.courseId !== course.id) return status(404, notFound('Media file not found'));
+
+    try {
+      deleteMediaFile(db, mediaId);
+      return { deleted: true };
+    } catch (error) {
+      return status(404, notFound((error as Error).message));
+    }
+  }, {
+    detail: { tags: ['dashboard'], summary: 'Delete media file', description: 'Deletes a media file from the course library and removes its stored file when unused elsewhere.' },
+    response: { 200: t.Object({ deleted: t.Boolean() }), 400: badRequestSchema, 401: unauthorizedSchema, 403: forbiddenSchema, 404: notFoundSchema },
   });
 }
